@@ -47,7 +47,7 @@ public actor ParakeetRecognizer: Recognizer {
                 try words.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
                 defer { try? FileManager.default.removeItem(at: file) }
                 let (vocabulary, ctc) = try await CustomVocabularyContext.loadWithCtcTokens(from: file.path)
-                session = try await VocabularyBoostingSession(vocabulary: vocabulary, ctcModels: ctc)
+                session = try await VocabularyBoostingSession(vocabulary: vocabulary, ctcModels: ctc, thresholds: .init(cbw: -2))
             }
             let recognizer = ParakeetRecognizer(manager: manager, boost: session)
             _ = try await recognizer.recognize(samples: [Float](repeating: 0, count: Int(Defaults.warmUpSeconds * Double(Defaults.sampleRate))), language: "de")
@@ -105,6 +105,6 @@ public actor ParakeetRecognizer: Recognizer {
               let out = await boost.rescore(text: result.text, tokenTimings: result.tokenTimings ?? [], audioSamples: samples),
               out.wasModified
         else { return words }
-        return align(original: words, rescored: out.text.split(separator: " ").map(String.init))
+        return alignWords(original: words, rescored: out.text.split(separator: " ").map(String.init))
     }
 }

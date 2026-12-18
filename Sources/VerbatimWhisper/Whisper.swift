@@ -89,14 +89,22 @@ public actor WhisperRecognizer: Recognizer {
             throw VerbatimError.languageUnsupported("Whisper has no language \"\(language)\" (it knows: \(Constants.languageCodes.sorted().joined(separator: ", ")))")
         }
         guard !samples.isEmpty else { return [] }
-        let options = DecodingOptions(
-            language: primary, detectLanguage: false, skipSpecialTokens: true, wordTimestamps: true,
-            promptTokens: promptTokens)
-        let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
-        return results.flatMap(\.allWords).compactMap { w in
+        let timed = try await pipe.transcribe(
+            audioArray: samples,
+            decodeOptions: DecodingOptions(language: primary, detectLanguage: false, skipSpecialTokens: true, wordTimestamps: true))
+        let words = timed.flatMap(\.allWords).compactMap { w -> Word? in
             let text = w.word.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : Word(text: text, start: Double(w.start), end: Double(w.end), confidence: Double(w.probability))
         }
+        guard let promptTokens else { return words }
+        // WhisperKit 1.1.1 computes wrong word times when a prompt is set (the alignment rows don't skip the
+        // prompt tokens: every word lands at the end of the window). So the prompt decides the text and the
+        // times come from a decode without it; equal words keep their times, a changed run takes its span.
+        let prompted = try await pipe.transcribe(
+            audioArray: samples,
+            decodeOptions: DecodingOptions(language: primary, detectLanguage: false, skipSpecialTokens: true, wordTimestamps: false, promptTokens: promptTokens))
+        let text = prompted.map(\.text).joined(separator: " ").split(whereSeparator: \.isWhitespace).map(String.init)
+        return alignWords(original: words, rescored: text)
     }
 
     public func recognize(samples: [Float], language: String) async throws -> [Word] {

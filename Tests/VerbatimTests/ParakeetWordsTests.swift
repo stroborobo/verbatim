@@ -29,14 +29,14 @@ import Testing
             Word(text: "ich", start: 0, end: 1), Word(text: "nutze", start: 1, end: 2),
             Word(text: "Dai", start: 2, end: 3), Word(text: "wa", start: 3, end: 4), Word(text: "heute", start: 4, end: 5),
         ]
-        let words = align(original: original, rescored: ["ich", "nutze", "Diva", "heute"])
+        let words = alignWords(original: original, rescored: ["ich", "nutze", "Diva", "heute"])
         #expect(words.map(\.text) == ["ich", "nutze", "Diva", "heute"])
         #expect(words[2].start == 2 && words[2].end == 4)
         #expect(words[3].start == 4)
     }
 
     @Test func alignSplitsOneWordIntoSeveral() {
-        let words = align(original: [Word(text: "Diva", start: 0, end: 2)], rescored: ["Di", "va"])
+        let words = alignWords(original: [Word(text: "Diva", start: 0, end: 2)], rescored: ["Di", "va"])
         #expect(words.map(\.text) == ["Di", "va"])
         #expect(words[0].end == words[1].start)
     }
