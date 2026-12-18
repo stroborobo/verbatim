@@ -83,13 +83,15 @@ public actor WhisperRecognizer: Recognizer {
             throw VerbatimError.modelMissing(engine: .whisper, detail: WhisperModels.missing().joined(separator: ", "))
         }
         do {
+            // The limit is checked before the model loads (minutes on a first load): the tokenizer comes from
+            // the local cache (`check` made sure its files are there, so there is no network call).
+            let prompt = words.isEmpty ? nil : try await promptTokens(for: words)
             let pipe = try await WhisperKit(WhisperKitConfig(
                 downloadBase: WhisperModels.base, modelFolder: WhisperModels.modelFolder.path,
                 tokenizerFolder: WhisperModels.base, verbose: false, download: false))
             let recognizer = WhisperRecognizer(pipe: pipe)
-            // The tokenizer exists only after a first decode, so the warm-up decodes before the prompt is built.
             _ = try await recognizer.decode(samples: [Float](repeating: 0, count: Int(Defaults.warmUpSeconds * Double(Defaults.sampleRate))), language: "de")
-            if !words.isEmpty { try await recognizer.setPrompt(words) }
+            await recognizer.setPrompt(prompt)
             return recognizer
         } catch let error as VerbatimError {
             throw error
@@ -100,17 +102,18 @@ public actor WhisperRecognizer: Recognizer {
         }
     }
 
-    private func setPrompt(_ words: [String]) throws {
-        guard let tokenizer = pipe.tokenizer else {
-            throw VerbatimError.wordsUnsupported("Whisper's tokenizer is not available, so the word list can't be encoded")
-        }
+    /// The words as prompt tokens; a list that doesn't fit is `words_unsupported`, never cut.
+    static func promptTokens(for words: [String]) async throws -> [Int] {
+        let tokenizer = try await ModelUtilities.loadTokenizer(for: .largev3, tokenizerFolder: WhisperModels.base)
         let begin = tokenizer.specialTokens.specialTokenBegin
         let tokens = tokenizer.encode(text: " " + words.joined(separator: ", ")).filter { $0 < begin }
-        guard tokens.count <= Self.maxPromptTokens else {
-            throw VerbatimError.wordsUnsupported("the word list needs \(tokens.count) prompt tokens, Whisper takes at most \(Self.maxPromptTokens); shorten the list")
+        guard tokens.count <= maxPromptTokens else {
+            throw VerbatimError.wordsUnsupported("the word list needs \(tokens.count) prompt tokens, Whisper takes at most \(maxPromptTokens); shorten the list")
         }
-        promptTokens = tokens
+        return tokens
     }
+
+    private func setPrompt(_ tokens: [Int]?) { promptTokens = tokens }
 
     private func decode(samples: [Float], language: String) async throws -> [Word] {
         let primary = language.split(separator: "-").first.map { String($0).lowercased() } ?? language

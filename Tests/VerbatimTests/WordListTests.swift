@@ -48,6 +48,10 @@ import Testing
         // WhisperKit's own word times are wrong with a prompt (all at the window's end); ours are not
         #expect(b.words.first!.start < 2 && b.words.last!.end < 8, "\(b.words.map { ($0.text, $0.start) })")
         let tooMany = (0..<400).map { "Wort\($0)" }
+        // refused before the model loads: a warm load alone takes about 3 s, the tokenizer far less
+        let clock = ContinuousClock()
+        let start = clock.now
+        defer { #expect(clock.now - start < .seconds(2), "the limit was checked after the model loaded") }
         do {
             _ = try await WhisperRecognizer.load(words: tooMany)
             Issue.record("expected words_unsupported")
