@@ -78,6 +78,13 @@ let schema: [String: Any] = {
             ([url.path, "--engine", "parakeet", "--bogus"], 2),
             ([url.path], 2),
             ([url.path, "--engine", "parakete"], 2),
+            ([url.path, "-e", "parakeet"], 2),                                 // single dash is no option, not a file
+            ([url.path, "-engine", "parakeet"], 2),
+            (["-x", "--engine", "parakeet"], 2),                               // was taken as the file: exit 5
+            ([url.path, "--engine=parakeet"], 2),
+            ([url.path, "--engine", "parakeet", "--engine", "whisper"], 2),     // a repeat is no silent override
+            ([url.path, "--engine", "parakeet", "--language", "de", "--language", "en"], 2),
+            ([url.path, "--engine", "parakeet", "--words", "a", "--words", "b"], 2),
             (["/nonexistent.wav", "--engine", "parakeet"], 5),
             ([url.path, "--engine", "parakeet", "--language", "xx"], 4),
             ([url.path, "--engine", "apple-speech", "--language", "xx-XX"], 4),
@@ -89,6 +96,11 @@ let schema: [String: Any] = {
             #expect(r.err.hasPrefix("verbatim: ") && r.err.split(separator: "\n").count == 1, "\(arguments): \(r.err)")
         }
         #expect(try verbatim([url.path, "--engine", "parakete"]).err.contains("did you mean `parakeet`"))
+        #expect(try verbatim([url.path, "-engine", "parakeet"]).err.contains("did you mean `--engine`"))
+        #expect(try verbatim([url.path, "--engine=parakeet"]).err.contains("`--engine parakeet`"))
+        #expect(try verbatim([url.path, "--engine", "parakeet", "--engine", "whisper"]).err.contains("given twice"))
+        // a second --range is a second range
+        #expect(try verbatim([url.path, "--engine", "parakeet", "--range", "0:1", "--range", "1:2"]).status == 0)
         #expect(try verbatim([url.path, "--engine", "whisper", "--langauge", "de"]).err.contains("did you mean `--language`"))
     }
 

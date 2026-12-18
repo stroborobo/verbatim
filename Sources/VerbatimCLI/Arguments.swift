@@ -75,6 +75,7 @@ func parse(_ arguments: [String]) throws -> Command {
     var language: String?
     var ranges: [AskedRange] = []
     var wordsFile: String?
+    var given: Set<String> = []
     var allowed = ["--engine", "--language"]
     if subcommand == nil { allowed += ["--range", "--words"] }
 
@@ -86,12 +87,23 @@ func parse(_ arguments: [String]) throws -> Command {
     }
     while i < args.count {
         let arg = args[i]
-        if arg.hasPrefix("--") {
-            guard allowed.contains(arg) else {
-                let hint = suggestion(for: arg, in: allowed)
-                let known = ["--range", "--words"].contains(arg) ? " (not for `verbatim \(subcommand ?? "")`)" : ""
-                throw UsageError(message: "unknown option `\(arg)`\(known)\(hint)")
+        if arg.hasPrefix("-"), arg != "-" {
+            // `--engine=parakeet` and `-e`: the value is a separate argument, options start with two dashes
+            let name = arg.split(separator: "=", maxSplits: 1).first.map(String.init) ?? arg
+            if arg.hasPrefix("--"), name != arg, allowed.contains(name) {
+                throw UsageError(message: "`\(arg)`: give the value as a separate argument, as in `\(name) \(arg.dropFirst(name.count + 1))`")
             }
+            guard arg.hasPrefix("--"), allowed.contains(arg) else {
+                let dashed = arg.hasPrefix("--") ? arg : "-" + arg
+                let hint = suggestion(for: dashed, in: allowed)
+                let known = ["--range", "--words"].contains(arg) ? " (not for `verbatim \(subcommand ?? "")`)" : ""
+                let single = arg.hasPrefix("--") ? "" : " (options start with two dashes)"
+                throw UsageError(message: "unknown option `\(arg)`\(single)\(known)\(hint)")
+            }
+            if arg != "--range", given.contains(arg) {
+                throw UsageError(message: "option `\(arg)` is given twice; give it once")
+            }
+            given.insert(arg)
             switch arg {
             case "--engine": engine = try parseEngine(try value(for: arg))
             case "--language": language = try value(for: arg)
