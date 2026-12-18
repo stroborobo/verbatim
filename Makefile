@@ -15,6 +15,7 @@ test:
 # fetched sources stay, so a rebuild needs no network. `-r` only for
 # real directories, never for links (`rm -rf link/` deletes the target).
 clean:
+	rm -rf probe/engines/.build probe/out
 
 # Suggestions; take what the project needs, delete the rest.
 #
