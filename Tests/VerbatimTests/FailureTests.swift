@@ -1,0 +1,41 @@
+import Foundation
+import Testing
+@testable import Verbatim
+
+/// A recognizer whose engine fails with whatever it is told to.
+private actor Failing: Recognizer {
+    nonisolated let engine = Engine.parakeet
+    let error: Error
+    init(_ error: Error) { self.error = error }
+    func recognize(samples: [Float], language: String) async throws -> [Word] { throw error }
+}
+
+@Suite struct FailureTests {
+    struct EngineProblem: LocalizedError { var errorDescription: String? { "CoreML says no" } }
+
+    @Test func anEngineErrorBecomesALoadFailedWithItsMessage() async {
+        let recognizer = Failing(EngineProblem())
+        do {
+            _ = try await recognizer.transcribe(samples: [0, 0], language: "de")
+            Issue.record("expected a failure")
+        } catch let error as VerbatimError {
+            guard case let .loadFailed(engine, detail) = error else { Issue.record("wrong failure \(error)"); return }
+            #expect(engine == .parakeet)
+            #expect(detail.contains("CoreML says no"))
+            #expect(error.description.contains("verbatim download --engine parakeet"))
+        } catch { Issue.record("untyped error escaped: \(error)") }
+    }
+
+    @Test func typedFailuresPassThrough() async {
+        let recognizer = Failing(VerbatimError.languageUnsupported("xx"))
+        await #expect(throws: VerbatimError.languageUnsupported("xx")) {
+            _ = try await recognizer.transcribe(samples: [0, 0], language: "xx")
+        }
+    }
+
+    @Test func theAppleDownloadHintNamesTheLanguage() {
+        let hint = VerbatimError.modelMissing(engine: .appleSpeech, detail: "speech assets for de-DE", language: "de").description
+        #expect(hint.contains("verbatim download --engine apple-speech --language de"))
+        #expect(!VerbatimError.modelMissing(engine: .whisper, detail: "x").description.contains("--language"))
+    }
+}

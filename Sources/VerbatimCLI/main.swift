@@ -60,7 +60,7 @@ func main() async {
     } catch let error as VerbatimError {
         fail(error.description, code: exitCode(for: error))
     } catch {
-        fail(error.localizedDescription, code: 1)
+        fail("unexpected error: \(error.localizedDescription); this is not a failure verbatim knows, please report it", code: 1)
     }
 }
 

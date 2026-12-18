@@ -93,7 +93,7 @@ public actor AppleRecognizer: Recognizer {
     public func recognize(samples: [Float], language: String) async throws -> [Word] {
         let locale = try await AppleModels.locale(engine, language)
         guard try await AppleModels.check(engine, language: language) == .present else {
-            throw VerbatimError.modelMissing(engine: engine, detail: "speech assets for \(locale.identifier(.bcp47))")
+            throw VerbatimError.modelMissing(engine: engine, detail: "speech assets for \(locale.identifier(.bcp47))", language: language)
         }
         if !warmedUp.contains(language) {
             _ = try await run(samples: [Float](repeating: 0, count: Int(Defaults.warmUpSeconds * Double(Defaults.sampleRate))), locale: locale)

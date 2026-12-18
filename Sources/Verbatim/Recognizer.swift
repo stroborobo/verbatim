@@ -65,7 +65,8 @@ extension Recognizer {
             throw error
         } catch {
             if Task.isCancelled { throw VerbatimError.cancelled }
-            throw error
+            // An engine's own error (FluidAudio, WhisperKit, CoreML) is no Verbatim failure yet: wrap it, keep its message.
+            throw VerbatimError.loadFailed(engine: engine, detail: error.localizedDescription)
         }
     }
 

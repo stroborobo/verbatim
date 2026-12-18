@@ -59,12 +59,18 @@ public actor ParakeetRecognizer: Recognizer {
     }
 
     /// Loads from the shared cache, never from the network, and warms up on silence.
-    /// `words`: terms to push the recognizer towards (FluidAudio's vocabulary boosting, CTC 110m, default weights).
+    /// `words`: terms to push the recognizer towards (FluidAudio's vocabulary boosting, CTC 110m, candidate weight cbw -2: with FluidAudio's defaults it inserted terms nobody said).
     public static func load(words: [String] = []) async throws -> ParakeetRecognizer {
         guard ParakeetModels.check() == .present else {
             throw VerbatimError.modelMissing(engine: .parakeet, detail: ParakeetModels.missingDetail())
         }
         let manager = AsrManager()
+        // `CustomVocabularyContext.loadWithCtcTokens` goes through `CtcModels.downloadAndLoad`, which downloads
+        // whatever FluidAudio finds incomplete (stricter than `check`). Load never downloads: offline mode
+        // turns such a download into an error, reported as load_failed.
+        let wasOffline = ModelHub.offlineMode
+        ModelHub.offlineMode = true
+        defer { ModelHub.offlineMode = wasOffline }
         do {
             let models = try await AsrModels.load(from: AsrModels.defaultCacheDirectory(for: .v3), version: .v3)
             try await manager.loadModels(models)
@@ -84,7 +90,7 @@ public actor ParakeetRecognizer: Recognizer {
         } catch is CancellationError {
             throw VerbatimError.cancelled
         } catch {
-            throw VerbatimError.modelMissing(engine: .parakeet, detail: "could not load: \(error.localizedDescription)")
+            throw VerbatimError.loadFailed(engine: .parakeet, detail: error.localizedDescription)
         }
     }
 

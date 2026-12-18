@@ -96,7 +96,7 @@ public actor WhisperRecognizer: Recognizer {
         } catch is CancellationError {
             throw VerbatimError.cancelled
         } catch {
-            throw VerbatimError.modelMissing(engine: .whisper, detail: "could not load: \(error.localizedDescription)")
+            throw VerbatimError.loadFailed(engine: .whisper, detail: error.localizedDescription)
         }
     }
 
