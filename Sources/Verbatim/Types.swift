@@ -95,3 +95,15 @@ public enum Defaults {
     /// Silence decoded at load.
     public static let warmUpSeconds = 1.0
 }
+
+/// Progress of a model download: `fraction` in 0...1, `message` a short line for people.
+public struct DownloadProgress: Sendable {
+    public var fraction: Double
+    public var message: String
+    public init(fraction: Double, message: String) {
+        self.fraction = fraction
+        self.message = message
+    }
+}
+
+public typealias DownloadProgressHandler = @Sendable (DownloadProgress) -> Void
