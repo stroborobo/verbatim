@@ -20,18 +20,23 @@ import VerbatimWhisper
     var caches: [URL] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return [home.appendingPathComponent("Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3"),
-                home.appendingPathComponent("Documents/huggingface/models/argmaxinc/whisperkit-coreml")]
+                home.appendingPathComponent("Library/Application Support/FluidAudio/Models/parakeet-ctc-110m-coreml"),
+                home.appendingPathComponent("Documents/huggingface/models/argmaxinc/whisperkit-coreml"),
+                home.appendingPathComponent("Documents/huggingface/models/openai/whisper-large-v3")]
     }
 
-    @Test func checkChangesNothing() {
+    @Test func checkChangesNothing() throws {
+        // a snapshot of a folder that isn't there proves nothing
+        for dir in caches { try #require(FileManager.default.fileExists(atPath: dir.path), "\(dir.path) is missing") }
         let before = caches.map(snapshot)
         _ = ParakeetModels.check(); _ = WhisperModels.check()
         #expect(caches.map(snapshot) == before)
     }
 
     @Test func downloadOfPresentModelsIsANoOp() async throws {
-        requireModel(.parakeet, ParakeetModels.check())
-        requireModel(.whisper, WhisperModels.check())
+        try requireModel(.parakeet, ParakeetModels.check())
+        try requireModel(.whisper, WhisperModels.check())
+        for dir in caches { try #require(FileManager.default.fileExists(atPath: dir.path), "\(dir.path) is missing") }
         let before = caches.map(snapshot)
         let clock = ContinuousClock()
         let start = clock.now
@@ -42,6 +47,7 @@ import VerbatimWhisper
         try await AppleModels.download(.appleDictation, language: "de-DE") { reports.add($0) }
         #expect(clock.now - start < .seconds(10))
         #expect(caches.map(snapshot) == before)
+        #expect(reports.count == 0, "something was downloaded: \(reports.count) progress reports")
     }
 
     @Test func appleDownloadOfAnUnsupportedLanguageIsLanguageUnsupported() async {
@@ -58,4 +64,5 @@ final class Reports: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [DownloadProgress] = []
     func add(_ p: DownloadProgress) { lock.lock(); items.append(p); lock.unlock() }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return items.count }
 }

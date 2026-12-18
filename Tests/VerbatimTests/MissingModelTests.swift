@@ -74,10 +74,9 @@ import Testing
     /// Ctrl-C ends the tool the way a signal does (status 130 in a shell: the process dies of SIGINT), with nothing on stdout.
     @Test func interruptEndsTheToolBySignalWithNothingOnStdout() throws {
         let one = try TestAudio.samples(sentence, name: "sentence")
-        let url = try TestAudio.write(Array([[Float]](repeating: one, count: 12).joined()), name: "long.wav")
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = try TestAudio.write(Array([[Float]](repeating: one, count: 12).joined()), name: "long-interrupt.wav")
         let p = Process()
-        p.executableURL = root.appendingPathComponent(".build/debug/VerbatimCLI")
+        p.executableURL = TestPaths.cli
         p.arguments = [url.path, "--engine", "whisper"] // a call that takes a while
         let out = Pipe(), err = Pipe()
         p.standardOutput = out

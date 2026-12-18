@@ -7,9 +7,9 @@ struct Run { var status: Int32; var out: String; var err: String; var signalled 
 
 /// `environment` is added to the tool's; `sandbox` is a sandbox-exec profile the tool runs under.
 func verbatim(_ arguments: [String], environment: [String: String] = [:], sandbox: String? = nil) throws -> Run {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let p = Process()
-    let tool = root.appendingPathComponent(".build/debug/VerbatimCLI")
+    let tool = TestPaths.cli
+    #expect(FileManager.default.isExecutableFile(atPath: tool.path), "\(tool.path) is missing: build the tests with `swift build --build-tests` (the test target depends on VerbatimCLI)")
     if let sandbox {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
         p.arguments = ["-p", sandbox, tool.path] + arguments
@@ -22,17 +22,30 @@ func verbatim(_ arguments: [String], environment: [String: String] = [:], sandbo
     p.standardOutput = out
     p.standardError = err
     try p.run()
-    let o = out.fileHandleForReading.readDataToEndOfFile()
-    let e = err.fileHandleForReading.readDataToEndOfFile()
+    // both pipes are drained at the same time: a tool that fills one while the other is waited on would block
+    nonisolated(unsafe) var o = Data(), e = Data()
+    let group = DispatchGroup()
+    for (pipe, isOut) in [(out, true), (err, false)] {
+        group.enter()
+        DispatchQueue.global().async {
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            if isOut { o = data } else { e = data }
+            group.leave()
+        }
+    }
+    group.wait()
     p.waitUntilExit()
+    // a crash (SIGTRAP, SIGILL) must never pass for an expected exit code
+    #expect(p.terminationReason == .exit, "\(arguments) ended by signal \(p.terminationStatus): \(String(decoding: e, as: UTF8.self))")
     return Run(status: p.terminationStatus, out: String(decoding: o, as: UTF8.self), err: String(decoding: e, as: UTF8.self),
                signalled: p.terminationReason == .uncaughtSignal)
 }
 
 let schema: [String: Any] = {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let data = try! Data(contentsOf: root.appendingPathComponent("spec/files/CLI output (Verbatim).schema.json"))
-    return try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+    guard let data = try? Data(contentsOf: TestPaths.root.appendingPathComponent("spec/files/CLI output (Verbatim).schema.json")),
+          let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else { fatalError("spec/files/CLI output (Verbatim).schema.json can't be read") }
+    return json
 }()
 
 @Suite(.serialized) struct CLITests {
@@ -121,8 +134,11 @@ let schema: [String: Any] = {
     }
 
     @Test func downloadOfPresentModelsSucceedsQuickly() throws {
+        // every model is present, and the network is denied: a download that wanted the network would fail
+        let present = try verbatim(["models"]).out
+        try #require(present == "parakeet\tpresent\nwhisper\tpresent\napple-speech\tpresent\napple-dictation\tpresent\n", "\(present)")
         for engine in ["parakeet", "whisper", "apple-speech", "apple-dictation"] {
-            let r = try verbatim(["download", "--engine", engine])
+            let r = try verbatim(["download", "--engine", engine], sandbox: MissingModelTests.denyNetwork)
             #expect(r.status == 0, "\(engine): \(r.err)")
         }
         #expect(try verbatim(["download"]).status == 2)
@@ -180,10 +196,9 @@ let schema: [String: Any] = {
     }
 
     @Test func infoPlistIsEmbedded() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/otool")
-        p.arguments = ["-s", "__TEXT", "__info_plist", root.appendingPathComponent(".build/debug/VerbatimCLI").path]
+        p.arguments = ["-s", "__TEXT", "__info_plist", TestPaths.cli.path]
         let out = Pipe()
         p.standardOutput = out
         try p.run()

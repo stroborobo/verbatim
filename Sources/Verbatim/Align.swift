@@ -5,14 +5,17 @@ import Foundation
 /// replaced, its new words sharing that span in order.
 public func alignWords(original: [Word], rescored: [String]) -> [Word] {
     let n = original.count, m = rescored.count
-    // longest common subsequence of exactly equal words
-    var table = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
-    for i in stride(from: n - 1, through: 0, by: -1) {
-        for j in stride(from: m - 1, through: 0, by: -1) {
-            table[i][j] = original[i].text == rescored[j] ? table[i + 1][j + 1] + 1 : max(table[i + 1][j], table[i][j + 1])
+    // Myers' difference of exactly equal words: time and memory grow with the number of changes, not with
+    // the product of the lengths (a two-hour file has about 20 000 words)
+    var removed = Set<Int>(), inserted = Set<Int>()
+    for change in rescored.difference(from: original.map(\.text)) {
+        switch change {
+        case let .remove(offset, _, _): removed.insert(offset)
+        case let .insert(offset, _, _): inserted.insert(offset)
         }
     }
     var out: [Word] = []
+    out.reserveCapacity(m)
     var i = 0, j = 0
     var lastEnd = original.first?.start ?? 0
 
@@ -20,25 +23,19 @@ public func alignWords(original: [Word], rescored: [String]) -> [Word] {
         guard !new.isEmpty else { return }
         let from = old.first?.start ?? lastEnd
         let to = old.last?.end ?? lastEnd
-        let step = (to - from) / Double(new.count)
-        for (k, text) in new.enumerated() {
-            let confidence = old.isEmpty ? nil : old.compactMap(\.confidence).max()
-            out.append(Word(text: text, start: from + step * Double(k), end: from + step * Double(k + 1), confidence: confidence))
-        }
+        out += spreadWords(Array(new), from: from, to: to, confidence: old.compactMap(\.confidence).max())
         lastEnd = to
     }
 
     while i < n || j < m {
-        if i < n, j < m, original[i].text == rescored[j] {
+        if i < n, j < m, !removed.contains(i), !inserted.contains(j) {
             out.append(original[i]); lastEnd = original[i].end; i += 1; j += 1
             continue
         }
-        // a differing run: up to the next common word
+        // a differing run: the removed words here and the inserted ones, up to the next common word
         var di = i, dj = j
-        while (di < n || dj < m), !(di < n && dj < m && original[di].text == rescored[dj] && table[di][dj] == table[i][j]) {
-            if di < n, table[di][dj] == table[di + 1][dj] || dj >= m { di += 1 } else if dj < m { dj += 1 } else { break }
-            if di < n && dj < m && original[di].text == rescored[dj] { break }
-        }
+        while di < n, removed.contains(di) { di += 1 }
+        while dj < m, inserted.contains(dj) { dj += 1 }
         emitRun(original[i..<di], rescored[j..<dj])
         i = di; j = dj
     }

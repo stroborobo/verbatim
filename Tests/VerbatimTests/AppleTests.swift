@@ -6,7 +6,7 @@ import Testing
 @Suite(.serialized) struct AppleTests {
     @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
     func assetsArePresent(engine: Engine) async throws {
-        requireModel(engine, try await AppleModels.check(engine, language: "de-DE"))
+        try requireModel(engine, try await AppleModels.check(engine, language: "de-DE"))
     }
 
     @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])

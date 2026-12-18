@@ -8,7 +8,7 @@ import Testing
 @Suite(.serialized) struct CancelTests {
     @Test func cancellingATaskEndsOnlyThatCall() async throws {
         let one = try TestAudio.samples(sentence, name: "sentence")
-        let url = try TestAudio.write(Array([[Float]](repeating: one, count: 12).joined()), name: "long.wav")
+        let url = try TestAudio.write(Array([[Float]](repeating: one, count: 12).joined()), name: "long-cancel.wav")
         let r = try await ParakeetRecognizer.load()
         let many = (0..<40).map { AskedRange(from: Double($0), end: .at(Double($0) + 5)) }
 
@@ -35,7 +35,7 @@ import Testing
     @Test(arguments: [Engine.whisper, Engine.appleSpeech, Engine.appleDictation])
     func cancellingATaskEndsOnlyThatCallOnEveryEngine(engine: Engine) async throws {
         let one = try TestAudio.samples(sentence, name: "sentence")
-        let url = try TestAudio.write(Array([[Float]](repeating: one, count: 12).joined()), name: "long.wav")
+        let url = try TestAudio.write(Array([[Float]](repeating: one, count: 12).joined()), name: "long-cancel.wav")
         let language = engine == .whisper ? "de" : "de-DE"
         let r: any Recognizer = engine == .whisper ? try await WhisperRecognizer.load() : try AppleRecognizer.load(engine)
         let many = (0..<100).map { AskedRange(from: Double($0 % 60), end: .atMost(Double($0 % 60) + 5)) }

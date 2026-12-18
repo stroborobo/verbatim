@@ -4,7 +4,7 @@ import Testing
 @testable import VerbatimWhisper
 
 @Suite(.serialized) struct WhisperTests {
-    @Test func modelsArePresent() { requireModel(.whisper, WhisperModels.check()) }
+    @Test func modelsArePresent() throws { try requireModel(.whisper, WhisperModels.check()) }
 
     @Test func fileRangeAndBuffers() async throws {
         let url = try TestAudio.speech(sentence, name: "sentence")

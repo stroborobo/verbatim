@@ -15,8 +15,7 @@ import Testing
     """
 
     @Test func sameWordsAndTimesAsFluidAudiosCLI() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let cli = root.appendingPathComponent("build/fluidaudiocli")
+        let cli = TestPaths.root.appendingPathComponent("build/fluidaudiocli")
         guard FileManager.default.isExecutableFile(atPath: cli.path) else {
             Issue.record("build/fluidaudiocli is missing; run `make build/fluidaudiocli` (it builds FluidAudio's CLI from the pinned checkout)")
             return

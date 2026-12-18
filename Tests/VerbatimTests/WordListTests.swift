@@ -36,6 +36,10 @@ import Testing
         let boosted = try await ParakeetRecognizer.load(words: ["Stroborobo"])
         let t = try await boosted.transcribe(samples: samples, language: "de")
         #expect(!t.words.isEmpty)
+        let text = t.words.map(\.text).joined(separator: " ").lowercased()
+        #expect(text.contains("stroborobo"), "the listed term is missing from: \(text)")
+        let plain = try await ParakeetRecognizer.load().transcribe(samples: samples, language: "de")
+        #expect(!plain.words.map(\.text).joined(separator: " ").lowercased().contains("stroborobo"), "the plain model already says it; pick a harder term")
         #expect(zip(t.words, t.words.dropFirst()).allSatisfy { $0.start <= $1.start })
     }
 

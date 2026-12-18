@@ -4,7 +4,7 @@ import Testing
 @testable import VerbatimParakeet
 
 @Suite(.serialized) struct ParakeetTests {
-    @Test func modelsArePresent() { requireModel(.parakeet, ParakeetModels.check()) }
+    @Test func modelsArePresent() throws { try requireModel(.parakeet, ParakeetModels.check()) }
 
     @Test func wholeFileAndRangeTimesCountFromFileStart() async throws {
         let url = try TestAudio.speech(sentence, name: "sentence")
@@ -31,7 +31,7 @@ import Testing
     @Test func invalidRangeRefusesTheWholeCall() async throws {
         let url = try TestAudio.speech(sentence, name: "sentence")
         let r = try await ParakeetRecognizer.load()
-        await #expect(throws: VerbatimError.self) {
+        await expectFailure({ if case .rangeInvalid = $0 { true } else { false } }) {
             _ = try await r.transcribe(file: url, ranges: [AskedRange(from: 0, end: .at(1)), AskedRange(from: 0, end: .at(9999))], language: "de")
         }
     }
@@ -47,12 +47,13 @@ import Testing
         #expect(t.words.first!.start >= 0.3) // the 1 s of silence in front counts: times start at the buffer's first sample
     }
 
-    @Test func manyShortCallsOnOneRecognizerAreFastAndDoNotReload() async throws {
+    /// A call on a loaded recognizer costs a fraction of a load: 20 calls take less than one load alone (about 3 s).
+    @Test func manyShortCallsOnOneRecognizerAreFast() async throws {
         let r = try await ParakeetRecognizer.load()
         let clock = ContinuousClock()
         let start = clock.now
         for _ in 0..<20 { _ = try await r.transcribe(samples: TestAudio.silence(seconds: 0.1), language: "de") }
-        #expect(clock.now - start < .seconds(20)) // a model load would take longer than that on its own
+        #expect(clock.now - start < .seconds(3), "20 short calls took \(clock.now - start)")
     }
 
     @Test func sameBufferSameWordsWhateverCameBefore() async throws {
@@ -66,7 +67,9 @@ import Testing
 
     @Test func unknownLanguageIsRejectedByTheEngine() async throws {
         let r = try await ParakeetRecognizer.load()
-        await #expect(throws: VerbatimError.self) { _ = try await r.transcribe(samples: TestAudio.silence(seconds: 1), language: "xx") }
+        await expectFailure({ if case .languageUnsupported = $0 { true } else { false } }) {
+            _ = try await r.transcribe(samples: TestAudio.silence(seconds: 1), language: "xx")
+        }
     }
 
     @Test func missingFileIsUnreadableAudio() async throws {
