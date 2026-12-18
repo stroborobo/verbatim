@@ -52,8 +52,10 @@
 --   ambiguous about what it counts from.
 -- Delivery: built with the system's Swift from Xcode; the repo's flake
 --   provides the dev shell only (no Nix build of the package), the
---   default for a build that needs Apple's SDK. `make install` puts the command line
---   tool `verbatim` into `$(PREFIX)/bin`, PREFIX defaulting to
+--   default for a build that needs Apple's SDK. `make install` puts the
+--   command line tool into `$(PREFIX)/bin` as `verbatim` (the package's
+--   executable product is `VerbatimCLI`: `verbatim` and `Verbatim`
+--   collide on a case-insensitive file system), PREFIX defaulting to
 --   `~/.local`. The library is consumed as a Swift package (by path or
 --   git URL), in four products, so a caller builds only the engines it
 --   links (Bo after Diva's read, ^b23):
@@ -71,7 +73,10 @@
 --     (parakeet-tdt-0.6b-v3, and parakeet-ctc-110m-coreml for the word
 --     list)
 --   - WhisperKit: ~/Documents/huggingface/models/argmaxinc/
---     whisperkit-coreml (openai_whisper-large-v3-v20240930_turbo_632MB)
+--     whisperkit-coreml (openai_whisper-large-v3-v20240930_turbo_632MB),
+--     plus its tokenizer in ~/Documents/huggingface/models/openai/
+--     whisper-large-v3 (tokenizer.json, config.json); both count as the
+--     Whisper model
 --   - Apple: the system's speech assets (AssetInventory)
 --   Both caches already hold these models on my Mac (2026-12-18);
 --   WhisperKit's default download base ~/Documents/huggingface was
@@ -193,6 +198,7 @@ enum RangeEnd { at | file_end | at_most }
 
 enum Failure {
     model_missing              -- Load before Download
+    load_failed                -- a present model fails to load
     words_unsupported          -- a word list for apple_speech
     language_unsupported
     unreadable_audio
@@ -275,15 +281,25 @@ rule Load {
     -- a download (Bo, ^b13: explicit, failing loudly).
     -- Word list per engine:
     --   parakeet: FluidAudio's vocabulary boosting with the CTC 110m
-    --     model and its default weights; each term tokenized at Load
+    --     model, context-biasing weight (cbw) -2 and FluidAudio's
+    --     defaults otherwise; each term tokenized at Load. With the
+    --     defaults a listed term replaced words that were said, which
+    --     breaks the Testing rule; -2 is the loosest value that keeps it
+    --     and still boosts (implement run 2026-12-18)
     --   whisper: the terms, joined by ", ", as the prompt (text that
     --     came before); WhisperKit's tokenizer exists only after a first
-    --     decode, so the warm-up decodes before the prompt is built
+    --     decode, so the warm-up decodes before the prompt is built. The
+    --     prompt holds at most 111 tokens (WhisperKit 1.1.1: half of 224
+    --     context tokens, minus one). With a prompt WhisperKit 1.1.1 gives
+    --     wrong word times, so a Whisper call with a word list decodes
+    --     twice, with the prompt for the words and without it for the
+    --     times, and aligns the two: about double the time
     --   apple_dictation: the terms as contextual strings
     --   apple_speech: none; refused (LoadRefused)
     -- whisper: a word list that doesn't fit into Whisper's prompt is
     -- refused at Load (words_unsupported, naming the limit), never cut
-    -- silently (Failure).
+    -- silently (Failure); checked before the model loads where a
+    -- tokenizer can be had cheaply, since a full load takes minutes.
     -- model_state for the Apple engines covers what doesn't depend on
     -- the language (the system frameworks); their per-language assets
     -- are checked at each transcription (TranscribeRefused). Their
@@ -300,7 +316,11 @@ rule LoadRefused {
             Failed(words_unsupported)
 
     -- model_missing names the engine and what is missing, and says how
-    -- to download it (the library's call, the command line's command).
+    -- to download it (the library's call, the command line's command,
+    -- with --language for the Apple engines). It means only that a
+    -- model is absent: a model that is present but fails to load (a
+    -- broken word list, a CoreML error) is load_failed, carrying
+    -- the engine's message and what to do next.
 }
 
 rule Unload {
@@ -389,7 +409,9 @@ rule TranscribeFile {
     -- A long file (hours) is fine: each engine's own handling of long
     -- audio is used where it has one (FluidAudio's for Parakeet, the
     -- same path FluidAudio's CLI takes, so the Yardstick's parity
-    -- holds).
+    -- holds). The Apple analyzer has none: fed 34 min at once it
+    -- silently returned about a tenth of the words, so Verbatim feeds it
+    -- 30 s pieces.
     -- Parakeet's tokens become words the way FluidAudio's CLI builds
     -- them (its internal word merger: a new word at a token with
     -- leading whitespace, confidence the mean over the word's tokens),
@@ -406,10 +428,10 @@ rule TranscribeRefused {
             Failed(unreadable_audio)
         else if not ranges.all(a => valid(a, file)):
             Failed(range_invalid)
-        else if not usable(recognizer, language):
-            Failed(model_missing)
         else if engine_rejects(recognizer.engine, language):
             Failed(language_unsupported)
+        else if not usable(recognizer, language):
+            Failed(model_missing)
 
     -- range_invalid names the first invalid range, says what is wrong
     -- and gives the file's duration.
@@ -420,8 +442,15 @@ rule TranscribeRefused {
     -- Bo, after Diva's second read). An engine that silently accepts a
     -- language it can't handle gives poor words, not a failure: a known
     -- limit.
+    -- language_unsupported comes first: an Apple engine lists its
+    -- locales, and model_missing for a language it doesn't list would
+    -- send the caller to download assets that don't exist.
     -- model_missing here: an Apple engine's assets for this language
     -- are not installed.
+    -- A tag without a region ("de") takes the Apple engine's locale for
+    -- that language: the system's region, then de-DE style (language =
+    -- region), then the first by name. The transcript keeps the tag as
+    -- asked.
     -- Language per engine: parakeet takes it as FluidAudio's language,
     -- a script filter only (Parakeet v3 has no language input and
     -- detects the language itself; read in FluidAudio 0.18.3); whisper
@@ -434,10 +463,10 @@ rule TranscribeRefused {
 rule TranscribeSamplesRefused {
     when: TranscribeSamples(caller, recognizer, samples, language)
     ensures:
-        if not usable(recognizer, language):
-            Failed(model_missing)
-        else if engine_rejects(recognizer.engine, language):
+        if engine_rejects(recognizer.engine, language):
             Failed(language_unsupported)
+        else if not usable(recognizer, language):
+            Failed(model_missing)
 
     -- The same language handling as TranscribeRefused, in the same
     -- order.
@@ -453,7 +482,8 @@ rule Cancel {
     -- cancelled call ends soon, returns no transcript, and leaves the
     -- recognizer loaded and usable. A call never blocks the caller's
     -- actor while it runs. On the command line, Ctrl-C ends the tool
-    -- with nothing on stdout (NoHalfOutput).
+    -- the usual way for a signal (status 130), with nothing on stdout
+    -- (NoHalfOutput).
 }
 
 ------------------------------------------------------------
@@ -523,8 +553,10 @@ surface CommandLine {
         --   `--range 60:90-or-end`.
         -- `verbatim models [--engine <engine>]
         --   [--language <bcp47>]` prints each engine's model state (Check)
-        --   as one line per engine, `<engine>\t<present|missing>`; it
-        --   never downloads and exits 0 when the check ran.
+        --   as one line per engine, `<engine>\t<present|missing|unsupported>`
+        --   (unsupported: an Apple engine doesn't list the language); it
+        --   never downloads, prints all lines only after every check ran,
+        --   and exits 0 when the checks ran.
         -- `verbatim download --engine <engine>
         --   [--language <bcp47>]` downloads what is missing (Download).
         -- Engine names on the command line: parakeet, whisper,
@@ -538,7 +570,7 @@ surface CommandLine {
         -- range_invalid); 3 model_missing, the message giving the
         -- download command to run; 4 words_unsupported or
         -- language_unsupported; 5 unreadable_audio; 6 download_failed;
-        -- 1 anything else (also cancelled). Errors go to stderr as one
+        -- 1 anything else (also a cancelled download). Errors go to stderr as one
         -- line starting with "verbatim: ", saying what to do next
         -- (FailuresAreTyped).
 
@@ -558,5 +590,5 @@ surface CommandLine {
 -- Open Questions
 ------------------------------------------------------------
 
--- How well DictationTranscriber and SpeechTranscriber handle hours of
--- audio (Testing: measured once, into the README).
+-- None. (Answered 2026-12-18: both Apple engines finish 34 min of audio
+-- in under 30 s when fed in 30 s pieces; README of the repo.)
