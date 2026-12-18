@@ -77,10 +77,13 @@ public actor ParakeetRecognizer: Recognizer {
 
     private let manager: AsrManager
     private let boost: VocabularyBoostingSession?
+    /// Boosting rescores a stretch of about this many seconds at a time (see `segments`).
+    let segmentSeconds: Double
 
-    private init(manager: AsrManager, boost: VocabularyBoostingSession?) {
+    private init(manager: AsrManager, boost: VocabularyBoostingSession?, segmentSeconds: Double) {
         self.manager = manager
         self.boost = boost
+        self.segmentSeconds = segmentSeconds
     }
 
     /// Candidate weight for vocabulary boosting: with FluidAudio's default the rescoring inserted listed
@@ -95,6 +98,10 @@ public actor ParakeetRecognizer: Recognizer {
     /// handed over as they are, not through FluidAudio's list-file syntax (where `:` and a leading `#` mean
     /// something); a term the CTC tokenizer can't encode is refused.
     public static func load(words: [String] = []) async throws -> ParakeetRecognizer {
+        try await load(words: words, segmentSeconds: 60)
+    }
+
+    static func load(words: [String], segmentSeconds: Double) async throws -> ParakeetRecognizer {
         guard ParakeetModels.check() == .present else {
             throw VerbatimError.modelMissing(engine: .parakeet, detail: ParakeetModels.missingDetail())
         }
@@ -110,7 +117,12 @@ public actor ParakeetRecognizer: Recognizer {
                     let directory = CtcModels.defaultCacheDirectory()
                     let ctc = try await CtcModels.load(from: directory)
                     let tokenizer = try await CtcTokenizer.load(from: directory)
+                    let shortest = CustomVocabularyContext(terms: []).minTermLength
                     let terms = try words.map { word -> CustomVocabularyTerm in
+                        // FluidAudio skips shorter terms without a word; a term lost silently is refused
+                        guard word.count >= shortest else {
+                            throw VerbatimError.wordsUnsupported("parakeet takes no term shorter than \(shortest) characters (\"\(word)\"); drop it or use whisper or apple-dictation")
+                        }
                         let ids = tokenizer.encode(word)
                         guard !ids.isEmpty else {
                             throw VerbatimError.wordsUnsupported("parakeet's CTC model has no tokens for \"\(word)\"; drop the term or reword it")
@@ -120,7 +132,7 @@ public actor ParakeetRecognizer: Recognizer {
                     session = try await VocabularyBoostingSession(
                         vocabulary: CustomVocabularyContext(terms: terms), ctcModels: ctc, thresholds: .init(cbw: boostingWeight))
                 }
-                let recognizer = ParakeetRecognizer(manager: manager, boost: session)
+                let recognizer = ParakeetRecognizer(manager: manager, boost: session, segmentSeconds: segmentSeconds)
                 _ = try await recognizer.recognize(samples: Defaults.warmUpSamples, language: "de")
                 return recognizer
             }
@@ -147,34 +159,68 @@ public actor ParakeetRecognizer: Recognizer {
         let padded = samples.count >= minimum ? samples : samples + [Float](repeating: 0, count: minimum - samples.count)
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         let result = try await manager.transcribe(padded, decoderState: &state, language: lang)
-        return await words(of: result, samples: padded)
+        return await words(of: result) { range in
+            let from = min(Int(range.from * Double(Defaults.sampleRate)), padded.count)
+            return Array(padded[from..<min(Int(range.to * Double(Defaults.sampleRate)) + 1, padded.count)])
+        }
     }
 
     public func recognizeWholeFile(_ url: URL, language: String) async throws -> [Word]? {
         let lang = try Self.validate(language: language)
-        // Boosting needs the audio; without a word list FluidAudio's own file path (disk-backed
-        // chunking for long files, the one its CLI takes) is used.
-        if boost != nil { return nil }
+        // FluidAudio's own file path (disk-backed chunking for long files, the one its CLI takes); boosting
+        // then reads the audio back one segment at a time.
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         do {
             let result = try await manager.transcribe(url, decoderState: &state, language: lang)
-            return await words(of: result, samples: [])
+            return await words(of: result) { try? AudioReader.read(url, range: $0) ?? [] }
         } catch ASRError.invalidAudioData {
             // too short for FluidAudio's file path: the padded samples path takes it, as it does a range of it
             return nil
         }
     }
 
-    private func words(of result: ASRResult, samples: [Float]) async -> [Word] {
-        let tokens = (result.tokenTimings ?? []).map {
-            Token(text: $0.token, start: $0.startTime, end: $0.endTime, confidence: Double($0.confidence))
+    /// The words of a decode. With a word list, the text is rescored segment by segment against the CTC
+    /// spotter, which needs the segment's audio (`audio` gives it, times in seconds from the decoded audio's start):
+    /// the spotter's memory then grows with a segment, not with the file.
+    private func words(of result: ASRResult, audio: @Sendable (TimeRange) -> [Float]?) async -> [Word] {
+        let timings = result.tokenTimings ?? []
+        let tokens = timings.map { Token(text: $0.token, start: $0.startTime, end: $0.endTime, confidence: Double($0.confidence)) }
+        guard let boost, !timings.isEmpty else { return mergeTokens(tokens) }
+        var out: [Word] = []
+        for range in segments(of: tokens, seconds: segmentSeconds) {
+            let part = Array(timings[range])
+            let words = mergeTokens(Array(tokens[range]))
+            // the segment's audio with a little room, and its tokens on the segment's own clock
+            let from = max(part.first!.startTime - 0.5, 0)
+            let to = part.last!.endTime + 0.5
+            guard let samples = audio(TimeRange(from: from, to: to)), !samples.isEmpty else { out += words; continue }
+            let local = part.map { TokenTiming(token: $0.token, tokenId: $0.tokenId, startTime: $0.startTime - from, endTime: $0.endTime - from, confidence: $0.confidence) }
+            let text = words.map(\.text).joined(separator: " ")
+            guard await boost.hasCTCRescoringCandidates(text: text, tokenTimings: local),
+                  let rescored = await boost.rescore(text: text, tokenTimings: local, audioSamples: samples),
+                  rescored.wasModified
+            else { out += words; continue }
+            out += alignWords(original: words, rescored: rescored.text.split(whereSeparator: \.isWhitespace).map(String.init))
         }
-        let words = mergeTokens(tokens)
-        guard let boost, !samples.isEmpty,
-              await boost.hasCTCRescoringCandidates(text: result.text, tokenTimings: result.tokenTimings ?? []),
-              let out = await boost.rescore(text: result.text, tokenTimings: result.tokenTimings ?? [], audioSamples: samples),
-              out.wasModified
-        else { return words }
-        return alignWords(original: words, rescored: out.text.split(separator: " ").map(String.init))
+        return out
     }
+}
+
+/// Cuts a decode into stretches of about `seconds`, at the first gap between words (0.25 s or more) after
+/// that much, and in any case at a word start after 1.5 times as much. Every token lies in exactly one
+/// stretch and a word is never split; the ranges are indices into `tokens`.
+func segments(of tokens: [Token], seconds: Double, gap: Double = 0.25) -> [Range<Int>] {
+    guard !tokens.isEmpty else { return [] }
+    var out: [Range<Int>] = []
+    var first = 0
+    for i in 1..<tokens.count where tokens[i].text.first?.isWhitespace == true { // a word starts here
+        let length = tokens[i].start - tokens[first].start
+        let silence = tokens[i].start - tokens[i - 1].end
+        if (length >= seconds && silence >= gap) || length >= seconds * 1.5 {
+            out.append(first..<i)
+            first = i
+        }
+    }
+    out.append(first..<tokens.count)
+    return out
 }

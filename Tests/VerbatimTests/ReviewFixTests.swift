@@ -84,11 +84,68 @@ enum AnyRecognizer {
     }
 }
 
+@Suite struct SegmentTests {
+    /// A word of two tokens every 0.4 s, a pause after every 7th word.
+    func tokens(words: Int) -> [Token] {
+        var out: [Token] = [], t = 0.0
+        for w in 0..<words {
+            out.append(Token(text: " wo", start: t, end: t + 0.15, confidence: 1))
+            out.append(Token(text: "rd", start: t + 0.15, end: t + 0.3, confidence: 1))
+            t += w % 7 == 6 ? 0.9 : 0.4
+        }
+        return out
+    }
+
+    @Test func everyTokenIsInExactlyOneSegmentAndNoWordIsSplit() {
+        let all = tokens(words: 600)
+        for seconds in [5.0, 20, 60, 1000] {
+            let parts = segments(of: all, seconds: seconds)
+            #expect(parts.first?.lowerBound == 0 && parts.last?.upperBound == all.count)
+            for (a, b) in zip(parts, parts.dropFirst()) { #expect(a.upperBound == b.lowerBound, "gap or overlap at \(a) \(b)") }
+            for part in parts { #expect(all[part.lowerBound].text.hasPrefix(" "), "a word is split at \(part)") }
+            #expect(parts.flatMap { mergeTokens(Array(all[$0])) }.count == mergeTokens(all).count)
+        }
+        #expect(segments(of: [], seconds: 60).isEmpty)
+        #expect(segments(of: all, seconds: 1000).count == 1)
+    }
+
+    @Test func segmentsAreCutAtPausesWhereThereAreAny() {
+        let all = tokens(words: 600)
+        for part in segments(of: all, seconds: 20).dropFirst() {
+            let gap = all[part.lowerBound].start - all[part.lowerBound - 1].end
+            #expect(gap >= 0.25, "cut inside speech: gap \(gap)")
+        }
+    }
+}
+
 @Suite(.serialized) struct ParakeetFixTests {
+    @Test func boostingPerSegmentGivesTheWordsOfBoostingTheWholeFile() async throws {
+        let one = try TestAudio.samples(sentence + " Ich arbeite bei Stroborobo in Hamburg.", name: "term-sentence")
+        let url = try TestAudio.write(Array([[Float]](repeating: one, count: 12).joined()), name: "segments.wav")
+        let words = ["Stroborobo", "Elbe"]
+        let whole = try await ParakeetRecognizer.load(words: words, segmentSeconds: 100_000)
+        let cut = try await ParakeetRecognizer.load(words: words, segmentSeconds: 8)
+        let a = try await whole.transcribe(file: url, language: "de")[0].words
+        let b = try await cut.transcribe(file: url, language: "de")[0].words
+        try #require(!a.isEmpty)
+        // the CTC spotter sees a segment instead of the file, so a rescored term can differ at a place or two;
+        // no word may be lost or doubled, and the times stay the decoder's
+        #expect(a.count == b.count, "\(a.count) vs \(b.count) words")
+        let same = zip(a, b).filter { $0.text == $1.text }.count
+        #expect(Double(same) >= 0.98 * Double(a.count), "\(same) of \(a.count) words agree")
+        for (x, y) in zip(a, b) { #expect(abs(x.start - y.start) < 0.3 && abs(x.end - y.end) < 0.3, "\(x) vs \(y)") }
+    }
+
+    @Test func aTermShorterThanFluidAudiosMinimumIsRefused() async {
+        await expectFailure({ if case .wordsUnsupported = $0 { true } else { false } }) {
+            _ = try await ParakeetRecognizer.load(words: ["Elbe", "OK"])
+        }
+    }
+
     @Test func listedTermsWithListSyntaxAreTakenAsTheyAre() async throws {
         // `Note: x` and `C#` would be an alias line and a comment in FluidAudio's list-file syntax
         let samples = try TestAudio.samples(sentence, name: "sentence")
-        let r = try await ParakeetRecognizer.load(words: ["C#", "Note: x", "# not a comment", "Zorblaxon"])
+        let r = try await ParakeetRecognizer.load(words: ["C##", "Note: x", "# not a comment", "Zorblaxon"])
         let t = try await r.transcribe(samples: samples, language: "de")
         #expect(t.words.map(\.text).joined(separator: " ").lowercased().contains("hamburg"))
     }
