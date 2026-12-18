@@ -598,9 +598,11 @@ surface CommandLine {
         -- times in seconds from the file's start); errors (one line on
         -- stderr) and the exit codes; that models are never downloaded
         -- unasked and how `models` and `download` handle them; three or
-        -- four example calls; and a short example of the output JSON,
-        -- so its shape (one object, a list of transcripts, each with a
-        -- list of words) is clear without the schema (Bo, 2026-12-18 in
+        -- four example calls; and one worked example: a call (with a
+        -- --range) and right below it the JSON it prints, shortened to
+        -- two or three words, so the output's shape (one object, a list
+        -- of transcripts, each with a list of words) is clear without
+        -- the schema (Bo, 2026-12-18 in
         -- chat: field names alone don't say what is an object or a list).
         -- The example is produced by the tool's own encoder from sample
         -- values, so it can't drift from the real output.
