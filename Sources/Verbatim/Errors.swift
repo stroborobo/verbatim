@@ -4,6 +4,7 @@ import Foundation
 public enum VerbatimError: Error, CustomStringConvertible, Equatable, Sendable {
     case modelMissing(engine: Engine, detail: String, language: String? = nil)
     case loadFailed(engine: Engine, detail: String)
+    case recognitionFailed(engine: Engine, detail: String)
     case wordsUnsupported(String)
     case languageUnsupported(String)
     case unreadableAudio(String)
@@ -16,6 +17,8 @@ public enum VerbatimError: Error, CustomStringConvertible, Equatable, Sendable {
         case let .modelMissing(engine, detail, language):
             let tag = language.map { " --language \($0)" } ?? ""
             return "model for \(engine.rawValue) is missing (\(detail)); download it with `verbatim download --engine \(engine.rawValue)\(tag)` or the library's `download` call, then retry"
+        case let .recognitionFailed(engine, detail):
+            return "\(engine.rawValue) failed while recognising: \(detail); try the call again, and if it keeps failing with the same audio, report this message"
         case let .loadFailed(engine, detail):
             return "\(engine.rawValue) failed to load or run its model: \(detail); if the model files are damaged, delete them and run `verbatim download --engine \(engine.rawValue)` again, otherwise report this message"
         case let .wordsUnsupported(why):

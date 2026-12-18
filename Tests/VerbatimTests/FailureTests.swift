@@ -13,16 +13,16 @@ private actor Failing: Recognizer {
 @Suite struct FailureTests {
     struct EngineProblem: LocalizedError { var errorDescription: String? { "CoreML says no" } }
 
-    @Test func anEngineErrorBecomesALoadFailedWithItsMessage() async {
+    @Test func anEngineErrorBecomesARecognitionFailedWithItsMessage() async {
         let recognizer = Failing(EngineProblem())
         do {
             _ = try await recognizer.transcribe(samples: [0, 0], language: "de")
             Issue.record("expected a failure")
         } catch let error as VerbatimError {
-            guard case let .loadFailed(engine, detail) = error else { Issue.record("wrong failure \(error)"); return }
+            guard case let .recognitionFailed(engine, detail) = error else { Issue.record("wrong failure \(error)"); return }
             #expect(engine == .parakeet)
             #expect(detail.contains("CoreML says no"))
-            #expect(error.description.contains("verbatim download --engine parakeet"))
+            #expect(error.description.contains("recognising") && error.description.contains("try the call again"))
         } catch { Issue.record("untyped error escaped: \(error)") }
     }
 

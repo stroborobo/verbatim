@@ -29,7 +29,7 @@ func exitCode(for error: VerbatimError) -> Int32 {
     case .wordsUnsupported, .languageUnsupported: return 4
     case .unreadableAudio: return 5
     case .downloadFailed: return 6
-    case .loadFailed, .cancelled: return 1
+    case .loadFailed, .recognitionFailed, .cancelled: return 1
     }
 }
 

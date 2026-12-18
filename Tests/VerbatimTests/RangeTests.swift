@@ -30,7 +30,7 @@ import Testing
     @Test func everyFailureSaysWhatToDo() {
         for e in [VerbatimError.modelMissing(engine: .whisper, detail: "x"), .wordsUnsupported("x"),
                   .languageUnsupported("x"), .unreadableAudio("x"),
-                  .downloadFailed("x"), .loadFailed(engine: .whisper, detail: "x"), .cancelled] {
+                  .downloadFailed("x"), .loadFailed(engine: .whisper, detail: "x"), .recognitionFailed(engine: .whisper, detail: "x"), .cancelled] {
             #expect(e.description.count > 20)
         }
         #expect(VerbatimError.modelMissing(engine: .whisper, detail: "x").description.contains("verbatim download --engine whisper"))

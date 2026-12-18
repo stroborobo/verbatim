@@ -5,7 +5,7 @@ you choose: Parakeet TDT v3 (FluidAudio 0.18.3), Whisper large-v3-turbo (Whisper
 Apple SpeechTranscriber, Apple DictationTranscriber. A Swift package (macOS 26, Apple silicon)
 with four library products and the command line tool `verbatim`.
 
-Built from spec snapshot `spec/`, source commit `37d704cd57f411205f70c3001c159276b1dfc3eb`
+Built from spec snapshot `spec/`, source commit `326d9d029c14b8b218926814ec78c227ee3d106d`
 (first built from `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`; the fix run after the review brought it to the new snapshot).
 
 ## Status
@@ -106,10 +106,10 @@ Decisions on points the spec leaves open (Decision rules); "could adopt" = the s
 - Whisper's model counts as present with its tokenizer files (`models/openai/whisper-large-v3`); WhisperKit
   fetches them while loading, so a load would otherwise use the network.
 - Parakeet word-list thresholds: `cbw: -2`, other values FluidAudio's defaults (see Findings); the spec now says so.
-- `load_failed`: a model that is present but fails to load (word-list step, warm-up, CoreML), and any error
-  FluidAudio, WhisperKit or CoreML throws during a call (the spec has no other Failure for it), carry the
-  engine's message and the next step (delete the model files and run `verbatim download` again, or report it).
-  CLI exit 1. Could adopt: a separate Failure for an engine error during a call.
+- `load_failed`: a model that is present but fails to load (word-list step, warm-up, CoreML, also a bundle
+  FluidAudio finds incomplete) carries the engine's message and the next step (delete the model files and run
+  `verbatim download` again). `recognition_failed`: any error FluidAudio, WhisperKit or CoreML throws during
+  a transcription, with its message and what to do next. Both exit 1.
 - `verbatim models` runs every check, then prints; an Apple engine that doesn't list the language prints
   `unsupported`; exit 0.
 - Options: a single dash, `--opt=value` and a repeated `--engine`/`--language`/`--words` are usage errors (exit 2).
