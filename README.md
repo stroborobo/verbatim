@@ -5,11 +5,12 @@ you choose: Parakeet TDT v3 (FluidAudio 0.18.3), Whisper large-v3-turbo (Whisper
 Apple SpeechTranscriber, Apple DictationTranscriber. A Swift package (macOS 26, Apple silicon)
 with four library products and the command line tool `verbatim`.
 
-Built from spec snapshot `spec/`, source commit `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`.
+Built from spec snapshot `spec/`, source commit `37d704cd57f411205f70c3001c159276b1dfc3eb`
+(first built from `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`; the fix run after the review brought it to the new snapshot).
 
 ## Status
 
-All rules of the spec are implemented and tested (`make test`, 45+ tests). Not done by hand: the
+All rules of the spec are implemented and tested (`make test`, 60+ tests). Not done by hand: the
 Yardstick's check on a real two-hour recording (stays manual, per the spec).
 
 ## Use
@@ -50,6 +51,11 @@ as `verbatim`.
 message names the `verbatim download` command); tests never download. The parity test needs
 `build/fluidaudiocli`, which `make test` builds from the pinned FluidAudio checkout.
 
+Tests of a missing model (exit 3) and of a failed download (exit 6) run the tool with
+`CFFIXED_USER_HOME` pointing at an empty folder, so FluidAudio and WhisperKit look there for models; the
+download test also runs under `sandbox-exec` with the network denied, after a `curl` under the same
+profile has shown that the sandbox blocks the network (otherwise the test records an issue and doesn't run).
+
 ## Measurements (2026-12-18, M-series Mac, release build, generated German speech of 33 min 54 s)
 
 | engine | time | words | note |
@@ -71,7 +77,15 @@ Whisper's first load compiles its CoreML models once (154 s in a debug build); l
   unsaid term in the test ("sehr schön" became "Zorblaxon"); `cbw: -2` fixes that and still boosts a said term.
 - WhisperKit 1.1.1 gives wrong word times when a prompt is set (every word at the window's end). With a
   word list Verbatim decodes twice: with the prompt for the text, without for the times, and aligns them.
-- Whisper takes at most 111 prompt tokens in WhisperKit 1.1.1; a longer word list is refused at load.
+- Whisper takes at most 111 prompt tokens in WhisperKit 1.1.1; a longer word list is refused at load,
+  before the model loads: the tokenizer comes from the local cache (`ModelUtilities.loadTokenizer`).
+- Load never downloads. Whisper: `WhisperKit(... modelFolder:, download: false)` uses the folder and the tokenizer
+  from the cache (read in WhisperKit 1.1.1, and shown by a test that loads with the network denied).
+  Parakeet: FluidAudio's `CustomVocabularyContext.loadWithCtcTokens` calls `CtcModels.downloadAndLoad`, which
+  downloads what its own load-readiness check finds incomplete (stricter than `CtcModels.modelsExist`, which
+  `check` uses). So `ParakeetRecognizer.load` switches `ModelHub.offlineMode` on while it loads: a
+  half-written bundle becomes `load_failed`, never a download. `ModelHub.offlineMode` is process-wide, so a
+  `download` running at the same moment in the same process would be refused.
 - The Apple analyzer returns only about a tenth of the words when given half an hour as one buffer;
   Verbatim feeds it in pieces of 30 s.
 - `AssetInventory.status` says `supported` for installed assets outside the process that installed them;
@@ -91,8 +105,16 @@ Decisions on points the spec leaves open (Decision rules); "could adopt" = the s
   (the spec's order would give `model_missing`, which a download cannot fix).
 - Whisper's model counts as present with its tokenizer files (`models/openai/whisper-large-v3`); WhisperKit
   fetches them while loading, so a load would otherwise use the network.
-- Parakeet word-list thresholds: `cbw: -2`, other values FluidAudio's defaults (see Findings). Required spec update:
-  "default weights" in rule Load.
+- Parakeet word-list thresholds: `cbw: -2`, other values FluidAudio's defaults (see Findings); the spec now says so.
+- `load_failed`: a model that is present but fails to load (word-list step, warm-up, CoreML), and any error
+  FluidAudio, WhisperKit or CoreML throws during a call (the spec has no other Failure for it), carry the
+  engine's message and the next step (delete the model files and run `verbatim download` again, or report it).
+  CLI exit 1. Could adopt: a separate Failure for an engine error during a call.
+- `verbatim models` runs every check, then prints; an Apple engine that doesn't list the language prints
+  `unsupported`; exit 0.
+- Options: a single dash, `--opt=value` and a repeated `--engine`/`--language`/`--words` are usage errors (exit 2).
+  `--range` may repeat.
+- Ctrl-C: the tool has no handler, the default action ends it by SIGINT (shell status 130) with nothing on stdout (tested).
 - Buffers below an engine's minimum are padded with silence (the spec leaves how to the builder).
 - A word list for Parakeet needs the audio, so a whole file with a word list is read as samples
   instead of FluidAudio's disk-backed path (memory use grows with the file).
