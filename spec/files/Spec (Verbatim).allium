@@ -37,7 +37,8 @@
 -- Yardstick: good enough when
 --   - a two-hour recording with Parakeet takes at most about a minute
 --     on my Mac (FluidAudio's own CLI took 33 s for 2 h 4 min) and gives
---     the same words, with the same times, as FluidAudio 0.18.3's CLI
+--     the same words, with the same times (within 10 ms), as FluidAudio
+--     0.18.3's CLI
 --     (`fluidaudiocli transcribe <wav> --model-version v3
 --     --word-timestamps --output-json <out>`) on the same file
 --   - a range of a few seconds of a file works with all four
@@ -50,8 +51,8 @@
 --   missing model or an unsupported option goes unnoticed, or a time is
 --   ambiguous about what it counts from.
 -- Delivery: built with the system's Swift from Xcode; the repo's flake
---   provides the dev shell only, as Autoforge's template says for a
---   build that needs Apple's SDK. `make install` puts the command line
+--   provides the dev shell only (no Nix build of the package), the
+--   default for a build that needs Apple's SDK. `make install` puts the command line
 --   tool `verbatim` into `$(PREFIX)/bin`, PREFIX defaulting to
 --   `~/.local`. The library is consumed as a Swift package (by path or
 --   git URL), in four products, so a caller builds only the engines it
@@ -62,7 +63,8 @@
 --     `VerbatimApple` (both Apple engines, system frameworks only)
 --   The command line tool links all four.
 -- Platform: macOS 26 and later on Apple silicon; Swift tools 6, Swift 5
---   language mode (callers on Swift 5 mode must link it). Dependencies
+--   language mode (a caller compiled in Swift 5 language mode must be
+--   able to use it). Dependencies
 --   pinned exactly: FluidAudio 0.18.3, WhisperKit 1.1.1. Shared model
 --   caches, each the library's own default location:
 --   - FluidAudio: ~/Library/Application Support/FluidAudio/Models
@@ -71,9 +73,13 @@
 --   - WhisperKit: ~/Documents/huggingface/models/argmaxinc/
 --     whisperkit-coreml (openai_whisper-large-v3-v20240930_turbo_632MB)
 --   - Apple: the system's speech assets (AssetInventory)
---   Both caches already hold these models on my Mac (2026-12-18). That
---   WhisperKit's default download base is ~/Documents/huggingface is
---   remembered, not checked: the estimate run checks it.
+--   Both caches already hold these models on my Mac (2026-12-18);
+--   WhisperKit's default download base ~/Documents/huggingface was
+--   checked by the estimate run. The German assets of
+--   DictationTranscriber are not installed there yet (2026-12-18); the
+--   builder installs them once through AssetInventory before the tests
+--   (Bo, 2026-12-18 in chat), the same system-managed way `verbatim
+--   download` uses.
 -- Forms: behaviour in this file (checked by allium check); the command
 --   line tool's JSON output in "CLI output (Verbatim).schema.json"
 --   (JSON Schema 2020-12; the tests validate every output against it);
@@ -85,13 +91,16 @@
 --     file, plus silence and padding made in code. Tests check words by
 --     what was said, times by order and plausibility (inside the audio,
 --     start <= end, ascending), not exact values.
---   - Tests that need a model are skipped with a loud notice when the
---     model is missing; they never download. `make test` runs them all
---     on my Mac, where the models are present.
+--   - Tests that need a model fail when the model is missing, never
+--     skip: a skipped test would look green (Bo, 2026-12-18 in chat).
+--     The failure names the missing model and the `verbatim download`
+--     command that fetches it. Tests never download. `make test` runs
+--     them all on my Mac, where the models are present.
 --   - The parity with FluidAudio's CLI (Yardstick) is a test on a
 --     generated file of at least a few minutes, against fluidaudiocli
---     built from the same FluidAudio checkout: same word sequence, times
---     within 10 ms.
+--     built from the package's pinned FluidAudio checkout: same word
+--     sequence, times within 10 ms. If fluidaudiocli can't be built, the
+--     test fails.
 --   - Measured once and written into the README: Parakeet's time for a
 --     long file (at least 30 min, generated), and how DictationTranscriber
 --     and SpeechTranscriber do on it (time, whether it finishes). Whether
@@ -100,7 +109,8 @@
 --   - A word list adds no terms that weren't said: a test transcribes
 --     generated audio that contains none of the listed terms, with and
 --     without the list, and finds none of them in either (a known risk
---     of vocabulary boosting).
+--     of vocabulary boosting). The listed terms are invented words, so
+--     no recognizer produces them by chance.
 --   - The Yardstick's check on a real two-hour recording stays manual.
 -- Fixed: Purpose, Yardstick and Failure above. Everything else is
 --   decided unless marked open; @guarantee is decided, @guidance is open
@@ -222,35 +232,38 @@ config {
 -- Models -----------------------------------------------
 
 rule Check {
-    when: CheckModel(caller, engine, with_words, language)
-    ensures: ModelChecked(engine, with_words, language, state)
+    when: CheckModel(caller, engine, language)
+    ensures: ModelChecked(engine, language, state)
 
     -- state is present when every model the engine needs is on disk:
-    -- parakeet the TDT v3 model, plus the CTC 110m model when
-    -- with_words; whisper the large-v3-turbo model; apple_speech and
+    -- parakeet the TDT v3 model and the CTC 110m model for word lists,
+    -- always together (98 MB beside 461 MB; Bo, 2026-12-18 in chat:
+    -- no separate option); whisper the large-v3-turbo model; apple_speech and
     -- apple_dictation their speech assets for the language asked. Check
     -- reads only: it downloads, loads and compiles nothing, so it is
     -- cheap enough to show a model's state in a menu.
 }
 
 rule Download {
-    when: DownloadModel(caller, engine, with_words, language)
+    when: DownloadModel(caller, engine, language)
     ensures: Downloaded(engine)
 
     -- The only rule that uses the network. It fetches only what Check
     -- would report missing, into the shared cache of Platform, and
     -- leaves what is there untouched (no model twice). A download that
     -- fails or is cancelled leaves no partial model behind that Check
-    -- would count as present, and ends in Failed(download_failed). It
+    -- would count as present. A failed download ends in
+    -- Failed(download_failed), a cancelled one in Failed(cancelled). It
     -- shows progress: the library through a callback, the command line
-    -- on stderr.
+    -- on stderr. For the Apple engines it installs the speech assets for
+    -- the language asked (AssetInventory).
 }
 
 -- Loading ----------------------------------------------
 
 rule Load {
     when: LoadRecognizer(caller, engine, words)
-    requires: model_state(engine, words) = present
+    requires: model_state(engine) = present
     requires: not (engine = apple_speech and words.count > 0)
     ensures:
         let r = Recognizer.created(engine: engine, words: words)
@@ -265,18 +278,23 @@ rule Load {
     --     model and its default weights; each term tokenized at Load
     --   whisper: the terms, joined by ", ", as the prompt (text that
     --     came before); WhisperKit's tokenizer exists only after a first
-    --     decode, so the warm-up makes it available (asr-bench does it)
+    --     decode, so the warm-up decodes before the prompt is built
     --   apple_dictation: the terms as contextual strings
     --   apple_speech: none; refused (LoadRefused)
+    -- whisper: a word list that doesn't fit into Whisper's prompt is
+    -- refused at Load (words_unsupported, naming the limit), never cut
+    -- silently (Failure).
     -- model_state for the Apple engines covers what doesn't depend on
-    -- the language; their per-language assets are checked at each
-    -- transcription (TranscribeRefused).
+    -- the language (the system frameworks); their per-language assets
+    -- are checked at each transcription (TranscribeRefused). Their
+    -- warm-up needs a language, so it happens on the first call for
+    -- each language, not at Load.
 }
 
 rule LoadRefused {
     when: LoadRecognizer(caller, engine, words)
     ensures:
-        if model_state(engine, words) = missing:
+        if model_state(engine) = missing:
             Failed(model_missing)
         else if engine = apple_speech and words.count > 0:
             Failed(words_unsupported)
@@ -289,6 +307,10 @@ rule Unload {
     when: UnloadRecognizer(caller, recognizer)
     requires: exists recognizer
     ensures: not exists recognizer
+
+    -- Unloading is letting go of the recognizer: its memory is freed
+    -- when the last reference goes; a call still running keeps it alive
+    -- until it ends.
 }
 
 -- Transcribing -----------------------------------------
@@ -313,7 +335,8 @@ rule TranscribeBuffer {
     -- same words whatever came before. Short buffers (0.1 s) and
     -- buffers padded with silence work; a buffer with no speech, an
     -- empty buffer and one shorter than the engine can decode give no
-    -- words, not an error.
+    -- words, not an error (how, e.g. padding with silence, is the
+    -- builder's choice).
     -- Many calls a second on one recognizer must work; the model is
     -- never loaded again for a call.
 }
@@ -361,11 +384,19 @@ rule TranscribeFile {
     -- from 3600 s starts at about 3601 (Bo, ^b9). The recognizer
     -- hears only the range, so every word lies within it; a word cut by
     -- an edge may come out partial or not at all. Callers who need such
-    -- words widen the range.
+    -- words widen the range. A range too short for the engine to
+    -- decode gives no words, not an error, as for buffers.
     -- A long file (hours) is fine: each engine's own handling of long
     -- audio is used where it has one (FluidAudio's for Parakeet, the
     -- same path FluidAudio's CLI takes, so the Yardstick's parity
     -- holds).
+    -- Parakeet's tokens become words the way FluidAudio's CLI builds
+    -- them (its internal word merger: a new word at a token with
+    -- leading whitespace, confidence the mean over the word's tokens),
+    -- copied into Verbatim, not FluidAudio's public buildWordTimings,
+    -- which gives different words and no confidence (estimate run).
+    -- Confidence per engine: parakeet the mean over tokens as above;
+    -- whisper WhisperKit's word probability; the Apple engines none.
 }
 
 rule TranscribeRefused {
@@ -416,11 +447,13 @@ rule Cancel {
     when: CancelTranscription(caller)
     ensures: Failed(cancelled)
 
-    -- Cancellation is cooperative (Swift Task cancellation): it applies
-    -- to the call running in the cancelled task only, never to other
-    -- calls on the same recognizer. A cancelled call ends soon, returns no transcript, and leaves the recognizer
-    -- loaded and usable. A call never blocks the caller's actor while it
-    -- runs.
+    -- CancelTranscription is cancelling the Swift Task that runs the
+    -- call; there is no separate cancel function. It applies to that
+    -- call only, never to other calls on the same recognizer. A
+    -- cancelled call ends soon, returns no transcript, and leaves the
+    -- recognizer loaded and usable. A call never blocks the caller's
+    -- actor while it runs. On the command line, Ctrl-C ends the tool
+    -- with nothing on stdout (NoHalfOutput).
 }
 
 ------------------------------------------------------------
@@ -431,8 +464,8 @@ surface Library {
     facing caller: Caller
 
     provides:
-        CheckModel(caller, engine, with_words, language)
-        DownloadModel(caller, engine, with_words, language)
+        CheckModel(caller, engine, language)
+        DownloadModel(caller, engine, language)
         LoadRecognizer(caller, engine, words)
         UnloadRecognizer(caller, recognizer)
         TranscribeSamples(caller, recognizer, samples, language)
@@ -447,8 +480,10 @@ surface Library {
 
     @guarantee FailuresAreTyped
         -- Every Failure is a case of one public error type the caller
-        -- can switch on; its description is a sentence a person can act
-        -- on.
+        -- can switch on; its description says what is wrong and what to
+        -- do next (the command or call to run, the value to change), so
+        -- a person or an agent can act on it without looking anything up
+        -- (Bo, 2026-12-18 in chat).
 
     @guarantee LoadedIsAValue
         -- A loaded recognizer is an object (an actor) the caller holds;
@@ -467,12 +502,13 @@ surface CommandLine {
     facing caller: Caller
 
     provides:
-        CheckModel(caller, engine, with_words, language)
-        DownloadModel(caller, engine, with_words, language)
+        CheckModel(caller, engine, language)
+        DownloadModel(caller, engine, language)
         TranscribeAudioFile(caller, recognizer, file, ranges, language)
 
     @guarantee Commands
         -- `verbatim <file> --engine <engine> [--language <bcp47>]
+        --   (--engine required)
         --   [--range <range>]... [--words <file>]`
         --   loads once, transcribes, and writes one JSON document to
         --   stdout, valid against "CLI output (Verbatim).schema.json".
@@ -483,10 +519,13 @@ surface CommandLine {
         --     FROM:TO          end at (TO past the file's end: error)
         --     FROM:end         end file_end
         --     FROM:TO-or-end   end at_most
-        -- `verbatim models [--engine <engine>] [--words]
+        --   written literally, e.g. `--range 60:90`, `--range 60:end`,
+        --   `--range 60:90-or-end`.
+        -- `verbatim models [--engine <engine>]
         --   [--language <bcp47>]` prints each engine's model state (Check)
-        --   as one line per engine; it never downloads.
-        -- `verbatim download --engine <engine> [--words]
+        --   as one line per engine, `<engine>\t<present|missing>`; it
+        --   never downloads and exits 0 when the check ran.
+        -- `verbatim download --engine <engine>
         --   [--language <bcp47>]` downloads what is missing (Download).
         -- Engine names on the command line: parakeet, whisper,
         --   apple-speech, apple-dictation.
@@ -499,8 +538,9 @@ surface CommandLine {
         -- range_invalid); 3 model_missing, the message giving the
         -- download command to run; 4 words_unsupported or
         -- language_unsupported; 5 unreadable_audio; 6 download_failed;
-        -- 1 anything else. Errors go to stderr as one line starting with
-        -- "verbatim: ".
+        -- 1 anything else (also cancelled). Errors go to stderr as one
+        -- line starting with "verbatim: ", saying what to do next
+        -- (FailuresAreTyped).
 
     @guarantee NoHalfOutput
         -- stdout gets the whole JSON document or nothing: it is written
@@ -510,7 +550,8 @@ surface CommandLine {
     @guarantee SpeechPermission
         -- The tool carries the usage description macOS asks for before
         -- speech recognition (an embedded Info.plist), so the Apple
-        -- engines work from a terminal.
+        -- engines work from a terminal. This is the command line tool's;
+        -- an app using the library brings its own.
 }
 
 ------------------------------------------------------------

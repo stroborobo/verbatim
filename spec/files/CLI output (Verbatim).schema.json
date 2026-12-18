@@ -31,7 +31,7 @@
       "type": "string"
     },
     "durationSeconds": {
-      "description": "Length of the whole audio file in seconds.",
+      "description": "Length of the whole audio file in seconds, as decoded (sample frames divided by the sample rate), not as the container's metadata says.",
       "type": "number",
       "minimum": 0
     },
