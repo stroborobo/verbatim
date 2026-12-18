@@ -290,6 +290,14 @@ rule Load {
     --     defaults a listed term replaced words that were said, which
     --     breaks the Testing rule; -2 is the loosest value that keeps it
     --     and still boosts (implement run 2026-12-18)
+    --     A term shorter than FluidAudio's minimum (3 characters) is
+    --     refused at Load (words_unsupported), never skipped silently.
+    --     The word list is applied per segment of about 60 s cut at a
+    --     pause, so memory stays flat on long files; the CTC model sees
+    --     at most 15 s at a time either way, so a segment only shifts
+    --     its windows, and a rescored term may differ at a place or two
+    --     from rescoring the whole file (run 0.1.2; Bo left the choice
+    --     open, 2026-12-18 in chat)
     --   whisper: the terms, joined by ", ", as the prompt (text that
     --     came before); WhisperKit's tokenizer exists only after a first
     --     decode, so the warm-up decodes before the prompt is built. The
