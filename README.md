@@ -10,7 +10,7 @@ Built from spec snapshot `spec/`, source commit `37d704cd57f411205f70c3001c15927
 
 ## Status
 
-All rules of the spec are implemented and tested (`make test`, 60+ tests). Not done by hand: the
+All rules of the spec are implemented and tested (`make test`, 55 tests). Not done by hand: the
 Yardstick's check on a real two-hour recording (stays manual, per the spec).
 
 ## Use

@@ -17,13 +17,13 @@ Snapshot 37d704cd (spec/) plus the review findings of the session that started t
   network denied, after proving the sandbox blocks the network.
 
 ## Task List
-- [ ] F1 load_failed + wrapping of engine errors (findings 1, 9) incl. tests
-- [ ] F2 Apple download hint with --language (2); order of language_unsupported/model_missing tests (11)
-- [ ] F3 `models`: collect, unsupported, exit 0 (3)
-- [ ] F4 Whisper limit before load (5); verify no download in Whisper/CTC load paths (unverified items)
-- [ ] F5 Arguments: single-dash, `--opt=value`, repeats (7)
-- [ ] F6 Tests: parity explicit failure (6), CLI exit 3 and 6, SIGINT 130 (8), cancel Whisper/Apple (11); stale comment (10)
-- [ ] F7 README, report
+- [x] F1 load_failed + wrapping of engine errors (findings 1, 9) incl. tests
+- [x] F2 Apple download hint with --language (2); order of language_unsupported/model_missing tests (11)
+- [x] F3 `models`: collect, unsupported, exit 0 (3)
+- [x] F4 Whisper limit before load (5); verify no download in Whisper/CTC load paths (unverified items)
+- [x] F5 Arguments: single-dash, `--opt=value`, repeats (7)
+- [x] F6 Tests: parity explicit failure (6), CLI exit 3 and 6, SIGINT 130 (8), cancel Whisper/Apple (11); stale comment (10)
+- [x] F7 README, report
 
 ## Risks
 | Risk | Impact | Mitigation |
