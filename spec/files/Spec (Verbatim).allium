@@ -1,0 +1,514 @@
+-- allium: 3
+-- version: 0.1.0
+-- Spec (Verbatim).allium
+
+-- Scope: Verbatim, a Swift package (library and command line tool)
+--   that turns finished audio into words with start and end times,
+--   offline on the Mac, with a recognizer the caller chooses.
+-- Includes: four recognizers (Parakeet TDT v3, Whisper large-v3-turbo,
+--   Apple SpeechTranscriber, Apple DictationTranscriber); finished audio
+--   as a file (whole, or a time range of it) or, in the library, as a
+--   buffer of samples in memory; an optional word list that pushes the
+--   recognizer towards given spellings; checking and downloading models
+--   as explicit steps; a recognizer loaded once and used for many calls.
+-- Excludes:
+--   - Streaming: feeding audio while it is spoken, partial or volatile
+--     results
+--   - Voice activity detection, windowing, splitting into utterances:
+--     the caller's business
+--   - Speakers (who said what)
+--   - Any network use outside the explicit download
+--   - Knowing its callers: no behaviour depends on who calls
+--   - Distribution to other people
+-- Source (provenance only): the Verbatim project note (named Transcribe
+--   until 2026-12-18) in the Braindump vault and the chat of
+--   2026-12-18, saved as the dialogue capture "2026-12-18 1825 Verbatim
+--   Spec Entscheidungen" (references like ^b9 point to its blocks);
+--   prior art in the Diva
+--   repo (~/src/stroborobo/diva: Sources/Diva/Recognizer.swift, and
+--   asr-bench/Sources/asr-bench/Engines.swift and Audio.swift), which
+--   the builder reads and may lift code from. This file and
+--   "CLI output (Verbatim).schema.json" are complete without them.
+-- Purpose: Turn finished audio into words with start and end times,
+--   offline on the Mac, with a selectable recognizer. Finished audio is
+--   a file, optionally only a time range of it, or in the library a
+--   buffer of samples. A model is loaded once and then used for many
+--   calls.
+-- Yardstick: good enough when
+--   - a two-hour recording with Parakeet takes at most about a minute
+--     on my Mac (FluidAudio's own CLI took 33 s for 2 h 4 min) and gives
+--     the same words, with the same times, as FluidAudio 0.18.3's CLI
+--     (`fluidaudiocli transcribe <wav> --model-version v3
+--     --word-timestamps --output-json <out>`) on the same file
+--   - a range of a few seconds of a file works with all four
+--     recognizers
+--   - many short calls in a row (buffers of 0.1 s to a few seconds) on
+--     one loaded recognizer never load the model again
+--   - no model is downloaded twice: models that already lie in the
+--     shared caches (Platform) are used from there
+-- Failure: a model is downloaded or loaded without being asked, a
+--   missing model or an unsupported option goes unnoticed, or a time is
+--   ambiguous about what it counts from.
+-- Delivery: built with the system's Swift from Xcode; the repo's flake
+--   provides the dev shell only, as Autoforge's template says for a
+--   build that needs Apple's SDK. `make install` puts the command line
+--   tool `verbatim` into `$(PREFIX)/bin`, PREFIX defaulting to
+--   `~/.local`. The library is consumed as a Swift package (by path or
+--   git URL), in four products, so a caller builds only the engines it
+--   links (Bo after Diva's read, ^b23):
+--   - `Verbatim`: the shared part (types, audio reading and conversion,
+--     failures, the recognizer interface); no FluidAudio, no WhisperKit
+--   - `VerbatimParakeet` (FluidAudio), `VerbatimWhisper` (WhisperKit),
+--     `VerbatimApple` (both Apple engines, system frameworks only)
+--   The command line tool links all four.
+-- Platform: macOS 26 and later on Apple silicon; Swift tools 6, Swift 5
+--   language mode (callers on Swift 5 mode must link it). Dependencies
+--   pinned exactly: FluidAudio 0.18.3, WhisperKit 1.1.1. Shared model
+--   caches, each the library's own default location:
+--   - FluidAudio: ~/Library/Application Support/FluidAudio/Models
+--     (parakeet-tdt-0.6b-v3, and parakeet-ctc-110m-coreml for the word
+--     list)
+--   - WhisperKit: ~/Documents/huggingface/models/argmaxinc/
+--     whisperkit-coreml (openai_whisper-large-v3-v20240930_turbo_632MB)
+--   - Apple: the system's speech assets (AssetInventory)
+--   Both caches already hold these models on my Mac (2026-12-18). That
+--   WhisperKit's default download base is ~/Documents/huggingface is
+--   remembered, not checked: the estimate run checks it.
+-- Forms: behaviour in this file (checked by allium check); the command
+--   line tool's JSON output in "CLI output (Verbatim).schema.json"
+--   (JSON Schema 2020-12; the tests validate every output against it);
+--   the library's API and the command line as surfaces here, by what
+--   they offer, naming open except where a rule fixes it.
+-- Testing:
+--   - Test audio is made on the Mac, never taken from real recordings:
+--     German speech from `say` (a German voice, e.g. Anna) written to a
+--     file, plus silence and padding made in code. Tests check words by
+--     what was said, times by order and plausibility (inside the audio,
+--     start <= end, ascending), not exact values.
+--   - Tests that need a model are skipped with a loud notice when the
+--     model is missing; they never download. `make test` runs them all
+--     on my Mac, where the models are present.
+--   - The parity with FluidAudio's CLI (Yardstick) is a test on a
+--     generated file of at least a few minutes, against fluidaudiocli
+--     built from the same FluidAudio checkout: same word sequence, times
+--     within 10 ms.
+--   - Measured once and written into the README: Parakeet's time for a
+--     long file (at least 30 min, generated), and how DictationTranscriber
+--     and SpeechTranscriber do on it (time, whether it finishes). Whether
+--     DictationTranscriber suits long audio is open (Bo, ^b16: "das
+--     werden wir dann rausfinden").
+--   - A word list adds no terms that weren't said: a test transcribes
+--     generated audio that contains none of the listed terms, with and
+--     without the list, and finds none of them in either (a known risk
+--     of vocabulary boosting).
+--   - The Yardstick's check on a real two-hour recording stays manual.
+-- Fixed: Purpose, Yardstick and Failure above. Everything else is
+--   decided unless marked open; @guarantee is decided, @guidance is open
+--   (Spec defaults).
+-- Conventions: times are seconds as decimals; every time names what it
+--   counts from (Origin). No Booleans where a choice has named cases.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- Whoever uses the library or the command line tool.
+external entity Caller {}
+
+
+-- An audio file as the system's audio framework reads it: any format
+-- it can decode (wav, m4a, mp3, ...), any rate, any channel count.
+external entity AudioFile {
+    path: String
+    duration: Decimal          -- seconds
+}
+
+------------------------------------------------------------
+-- Value Types
+------------------------------------------------------------
+
+-- One recognised word.
+value Word {
+    text: String
+    start: Decimal             -- seconds from the transcript's origin
+    finish: Decimal            -- seconds from the transcript's origin
+    confidence: Decimal?       -- 0 to 1; null where the recognizer
+                               --   gives none
+}
+
+-- A part of a file as transcribed, in seconds from the file's start.
+value Range {
+    from: Decimal
+    to: Decimal
+}
+
+-- A part of a file as asked for (Bo, ^b20, ^b22): it starts at `from`
+-- and ends
+--   at: exactly at `to`; a `to` past the file's end is range_invalid
+--   file_end: at the file's end; `to` is null
+--   at_most: at `to` or at the file's end, whichever comes first; for a
+--     caller that widens a passage without knowing the file's length
+-- The transcript always gives the Range actually used.
+value AskedRange {
+    from: Decimal
+    end: RangeEnd
+    to: Decimal?               -- set exactly when end is at or at_most
+}
+
+-- What a transcription returns.
+value Transcript {
+    engine: Engine
+    language: String           -- BCP 47, as asked for
+    origin: Origin
+    range: Range?              -- the part of the file actually
+                               --   transcribed; null for a whole file
+                               --   and for a buffer
+    words: List<Word>          -- in the order spoken, ascending start
+}
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+enum Engine { parakeet | whisper | apple_speech | apple_dictation }
+
+-- What the times of a transcript count from. A file's times always
+-- count from the file's start, also for a range; a buffer's from its
+-- first sample (Bo, ^b9).
+enum Origin { file_start | buffer_start }
+
+enum ModelState { present | missing }
+
+enum RangeEnd { at | file_end | at_most }
+
+enum Failure {
+    model_missing              -- Load before Download
+    words_unsupported          -- a word list for apple_speech
+    language_unsupported
+    unreadable_audio
+    range_invalid
+    download_failed
+    cancelled
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- A recognizer loaded into memory, ready for many transcriptions.
+-- Absent means not loaded. Its word list is fixed at Load (Parakeet
+-- prepares it then); another word list is another Recognizer. The
+-- language is given per transcription, not at Load (chat with Bo):
+-- switching it never loads anything again.
+entity Recognizer {
+    engine: Engine
+    words: List<String>        -- empty: no word list
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    sample_rate: Integer = 16000   -- buffers: mono 32-bit float
+    warm_up: Duration = 1.second   -- silence decoded at Load
+    parity_tolerance: Duration = 10.milliseconds
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Models -----------------------------------------------
+
+rule Check {
+    when: CheckModel(caller, engine, with_words, language)
+    ensures: ModelChecked(engine, with_words, language, state)
+
+    -- state is present when every model the engine needs is on disk:
+    -- parakeet the TDT v3 model, plus the CTC 110m model when
+    -- with_words; whisper the large-v3-turbo model; apple_speech and
+    -- apple_dictation their speech assets for the language asked. Check
+    -- reads only: it downloads, loads and compiles nothing, so it is
+    -- cheap enough to show a model's state in a menu.
+}
+
+rule Download {
+    when: DownloadModel(caller, engine, with_words, language)
+    ensures: Downloaded(engine)
+
+    -- The only rule that uses the network. It fetches only what Check
+    -- would report missing, into the shared cache of Platform, and
+    -- leaves what is there untouched (no model twice). A download that
+    -- fails or is cancelled leaves no partial model behind that Check
+    -- would count as present, and ends in Failed(download_failed). It
+    -- shows progress: the library through a callback, the command line
+    -- on stderr.
+}
+
+-- Loading ----------------------------------------------
+
+rule Load {
+    when: LoadRecognizer(caller, engine, words)
+    requires: model_state(engine, words) = present
+    requires: not (engine = apple_speech and words.count > 0)
+    ensures:
+        let r = Recognizer.created(engine: engine, words: words)
+        Loaded(r)
+
+    -- Load reads the model from the shared cache, never from the
+    -- network, and warms it up by decoding config.warm_up of silence,
+    -- so the first real call doesn't pay for compiling. It never starts
+    -- a download (Bo, ^b13: explicit, failing loudly).
+    -- Word list per engine:
+    --   parakeet: FluidAudio's vocabulary boosting with the CTC 110m
+    --     model and its default weights; each term tokenized at Load
+    --   whisper: the terms, joined by ", ", as the prompt (text that
+    --     came before); WhisperKit's tokenizer exists only after a first
+    --     decode, so the warm-up makes it available (asr-bench does it)
+    --   apple_dictation: the terms as contextual strings
+    --   apple_speech: none; refused (LoadRefused)
+    -- model_state for the Apple engines covers what doesn't depend on
+    -- the language; their per-language assets are checked at each
+    -- transcription (TranscribeRefused).
+}
+
+rule LoadRefused {
+    when: LoadRecognizer(caller, engine, words)
+    ensures:
+        if model_state(engine, words) = missing:
+            Failed(model_missing)
+        else if engine = apple_speech and words.count > 0:
+            Failed(words_unsupported)
+
+    -- model_missing names the engine and what is missing, and says how
+    -- to download it (the library's call, the command line's command).
+}
+
+rule Unload {
+    when: UnloadRecognizer(caller, recognizer)
+    requires: exists recognizer
+    ensures: not exists recognizer
+}
+
+-- Transcribing -----------------------------------------
+
+rule TranscribeBuffer {
+    when: TranscribeSamples(caller, recognizer, samples, language)
+    requires: exists recognizer
+    requires: usable(recognizer, language)
+    ensures:
+        Transcribed(Transcript{
+            engine: recognizer.engine,
+            language: language,
+            origin: buffer_start,
+            range: null,
+            words: recognize(recognizer, samples)
+        })
+
+    -- samples: mono, config.sample_rate, 32-bit float; the caller
+    -- converts. Times count from the buffer's first sample.
+    -- Every call starts fresh: no decoder state, text or context is
+    -- carried from one call to the next, so the same buffer gives the
+    -- same words whatever came before. Short buffers (0.1 s) and
+    -- buffers padded with silence work; a buffer with no speech, an
+    -- empty buffer and one shorter than the engine can decode give no
+    -- words, not an error.
+    -- Many calls a second on one recognizer must work; the model is
+    -- never loaded again for a call.
+}
+
+rule TranscribeFile {
+    when: TranscribeAudioFile(caller, recognizer, file, ranges, language)
+    requires: exists recognizer
+    requires: usable(recognizer, language)
+    requires: readable(file)
+    requires: ranges.all(a => valid(a, file))
+    ensures:
+        if ranges.count = 0:
+            Transcribed(Transcript{
+                engine: recognizer.engine,
+                language: language,
+                origin: file_start,
+                range: null,
+                words: recognize_part(recognizer, file, null, language)
+            })
+        else:
+            for a in ranges:
+                Transcribed(Transcript{
+                    engine: recognizer.engine,
+                    language: language,
+                    origin: file_start,
+                    range: resolve(a, file),
+                    words: recognize_part(recognizer, file,
+                        resolve(a, file), language)
+                })
+
+    -- No ranges: the whole file, one transcript. Several ranges: one
+    -- transcript per range, in the order asked, all from one loaded
+    -- recognizer and one reading of the file (chat with Bo: a caller
+    -- rechecking a hundred short passages of one recording must not
+    -- load a hundred times). Ranges may overlap; each is recognised on
+    -- its own. All ranges are checked before any is recognised: one
+    -- invalid range refuses the whole call.
+    -- valid(a, file): a.from >= 0, a.from < file.duration, and for
+    -- end = at: a.from < a.to <= file.duration; for at_most:
+    -- a.from < a.to. resolve gives Range{from, to} with to = a.to (at),
+    -- file.duration (file_end) or min(a.to, file.duration) (at_most).
+    -- The file is converted to mono at config.sample_rate first. With a
+    -- range, only that part is recognised, and every time counts from
+    -- the file's start, never from the range's: a word 1 s into a range
+    -- from 3600 s starts at about 3601 (Bo, ^b9). The recognizer
+    -- hears only the range, so every word lies within it; a word cut by
+    -- an edge may come out partial or not at all. Callers who need such
+    -- words widen the range.
+    -- A long file (hours) is fine: each engine's own handling of long
+    -- audio is used where it has one (FluidAudio's for Parakeet, the
+    -- same path FluidAudio's CLI takes, so the Yardstick's parity
+    -- holds).
+}
+
+rule TranscribeRefused {
+    when: TranscribeAudioFile(caller, recognizer, file, ranges, language)
+    ensures:
+        if not readable(file):
+            Failed(unreadable_audio)
+        else if not ranges.all(a => valid(a, file)):
+            Failed(range_invalid)
+        else if not supports(recognizer.engine, language):
+            Failed(language_unsupported)
+        else if not usable(recognizer, language):
+            Failed(model_missing)
+
+    -- range_invalid names the first invalid range, says what is wrong
+    -- and gives the file's duration. language_unsupported names the
+    -- languages the engine supports where the engine can list them.
+    -- model_missing here: an Apple engine's assets for this language
+    -- are not installed.
+    -- Language per engine: parakeet takes it as FluidAudio's language,
+    -- a script filter only (Parakeet v3 has no language input and
+    -- detects the language itself; read in FluidAudio 0.18.3); whisper
+    -- as its decoding language with detection off; the Apple engines as
+    -- their locale, with the analyzer set up per call.
+    -- usable(recognizer, language): supported, and for the Apple
+    -- engines their assets for the language are installed.
+}
+
+rule TranscribeSamplesRefused {
+    when: TranscribeSamples(caller, recognizer, samples, language)
+    ensures:
+        if not supports(recognizer.engine, language):
+            Failed(language_unsupported)
+        else if not usable(recognizer, language):
+            Failed(model_missing)
+
+    -- The same language checks as TranscribeRefused, in the same order.
+}
+
+rule Cancel {
+    when: CancelTranscription(caller)
+    ensures: Failed(cancelled)
+
+    -- Cancellation is cooperative (Swift Task cancellation): it applies
+    -- to the call running in the cancelled task only, never to other
+    -- calls on the same recognizer. A cancelled call ends soon, returns no transcript, and leaves the recognizer
+    -- loaded and usable. A call never blocks the caller's actor while it
+    -- runs.
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface Library {
+    facing caller: Caller
+
+    provides:
+        CheckModel(caller, engine, with_words, language)
+        DownloadModel(caller, engine, with_words, language)
+        LoadRecognizer(caller, engine, words)
+        UnloadRecognizer(caller, recognizer)
+        TranscribeSamples(caller, recognizer, samples, language)
+        TranscribeAudioFile(caller, recognizer, file, ranges, language)
+        CancelTranscription(caller)
+
+    @guarantee TimesSayTheirOrigin
+        -- The API says what a time counts from wherever a time appears:
+        -- the transcript carries its Origin, and the documentation of
+        -- every time field and of the range says it (Bo, ^b10:
+        -- "Hauptsache, die API kommuniziert das klar genug").
+
+    @guarantee FailuresAreTyped
+        -- Every Failure is a case of one public error type the caller
+        -- can switch on; its description is a sentence a person can act
+        -- on.
+
+    @guarantee LoadedIsAValue
+        -- A loaded recognizer is an object (an actor) the caller holds;
+        -- there is no global state, and several recognizers may be
+        -- loaded at once.
+
+    @guidance
+        -- Diva's Recognizer.swift already loads Parakeet, warms it up,
+        -- checks the model on disk and decodes a buffer with a fresh
+        -- decoder state into words with times; asr-bench's Engines.swift
+        -- and Audio.swift hold Whisper, the Apple recognizers and the
+        -- audio conversion. Lifting them is expected.
+}
+
+surface CommandLine {
+    facing caller: Caller
+
+    provides:
+        CheckModel(caller, engine, with_words, language)
+        DownloadModel(caller, engine, with_words, language)
+        TranscribeAudioFile(caller, recognizer, file, ranges, language)
+
+    @guarantee Commands
+        -- `verbatim <file> --engine <engine> [--language <bcp47>]
+        --   [--range <range>]... [--words <file>]`
+        --   loads once, transcribes, and writes one JSON document to
+        --   stdout, valid against "CLI output (Verbatim).schema.json".
+        --   --language defaults to de. --words is a text file, one term
+        --   per line, empty lines ignored.
+        --   --range may be given any number of times; none means the
+        --   whole file. Forms, seconds as decimals:
+        --     FROM:TO          end at (TO past the file's end: error)
+        --     FROM:end         end file_end
+        --     FROM:TO-or-end   end at_most
+        -- `verbatim models [--engine <engine>] [--words]
+        --   [--language <bcp47>]` prints each engine's model state (Check)
+        --   as one line per engine; it never downloads.
+        -- `verbatim download --engine <engine> [--words]
+        --   [--language <bcp47>]` downloads what is missing (Download).
+        -- Engine names on the command line: parakeet, whisper,
+        --   apple-speech, apple-dictation.
+        -- Options are checked strictly (Spec defaults): an unknown option
+        --   or engine is an error naming it, with a suggestion where one
+        --   is close.
+
+    @guarantee ExitCodes
+        -- 0 success; 2 usage error (unknown option, bad value,
+        -- range_invalid); 3 model_missing, the message giving the
+        -- download command to run; 4 words_unsupported or
+        -- language_unsupported; 5 unreadable_audio; 6 download_failed;
+        -- 1 anything else. Errors go to stderr as one line starting with
+        -- "verbatim: ".
+
+    @guarantee NoHalfOutput
+        -- stdout gets the whole JSON document or nothing: it is written
+        -- only after the transcription has finished. Progress, if shown,
+        -- goes to stderr.
+
+    @guarantee SpeechPermission
+        -- The tool carries the usage description macOS asks for before
+        -- speech recognition (an embedded Info.plist), so the Apple
+        -- engines work from a terminal.
+}
+
+------------------------------------------------------------
+-- Open Questions
+------------------------------------------------------------
+
+-- How well DictationTranscriber and SpeechTranscriber handle hours of
+-- audio (Testing: measured once, into the README).

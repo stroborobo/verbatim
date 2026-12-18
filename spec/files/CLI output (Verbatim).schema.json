@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "verbatim-cli-output-0.1.0",
+  "title": "Output of `verbatim <file>`",
+  "description": "One document per run, written to stdout after every transcription finished. It holds one transcript per --range, in the order given, or one for the whole file. Word fields use the names of FluidAudio's CLI JSON (word, startTime, endTime, confidence), a format already in use. Every time is in seconds from the start of the audio file, also for a range.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "engine",
+    "language",
+    "audioFile",
+    "durationSeconds",
+    "timesFrom",
+    "transcripts"
+  ],
+  "properties": {
+    "engine": {
+      "enum": [
+        "parakeet",
+        "whisper",
+        "apple-speech",
+        "apple-dictation"
+      ]
+    },
+    "language": {
+      "description": "BCP 47 tag as asked for (default de).",
+      "type": "string"
+    },
+    "audioFile": {
+      "description": "The path as given on the command line.",
+      "type": "string"
+    },
+    "durationSeconds": {
+      "description": "Length of the whole audio file in seconds.",
+      "type": "number",
+      "minimum": 0
+    },
+    "timesFrom": {
+      "description": "What every time in this document counts from. Always the file's start.",
+      "const": "file-start"
+    },
+    "transcripts": {
+      "description": "One per --range in the order given; exactly one, with range null, when no --range was given.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "range",
+          "wordTimings"
+        ],
+        "properties": {
+          "range": {
+            "description": "The part of the file actually transcribed (an at_most range already cut to the file's end), in seconds from the file's start; null for the whole file.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "to": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                }
+              }
+            ]
+          },
+          "wordTimings": {
+            "description": "Recognised words in the order spoken, ascending startTime.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "word",
+                "startTime",
+                "endTime"
+              ],
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "startTime": {
+                  "description": "Seconds from the file's start.",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "endTime": {
+                  "description": "Seconds from the file's start; not before startTime.",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "confidence": {
+                  "description": "0 to 1, for the whole word (where a recognizer scores tokens, aggregated per word; the README says how per engine); absent where the recognizer gives none.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
