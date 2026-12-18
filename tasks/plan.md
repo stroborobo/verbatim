@@ -21,7 +21,7 @@ DictationTranscriber. Spec snapshot: source commit 71db0241 (`spec/`).
 - Tests: swift-testing/XCTest in `Tests/`, audio from `say -v Anna`; missing
   model = test failure naming `verbatim download`. CLI JSON validated against the
   schema file by a small validator in the tests (no dependency).
-- Entry point: `main()` in `Sources/verbatim/main.swift`, called once at the end.
+- Entry point: `main()` in `Sources/VerbatimCLI/main.swift`, called once at the end.
 - Test-first for every task: probe code only reaches Sources via a failing test.
 
 ## Task List

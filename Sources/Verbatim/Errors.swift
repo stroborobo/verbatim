@@ -1,0 +1,59 @@
+import Foundation
+
+/// Every way a call can fail. `description` says what is wrong and what to do next.
+public enum VerbatimError: Error, CustomStringConvertible, Equatable, Sendable {
+    case modelMissing(engine: Engine, detail: String)
+    case wordsUnsupported(String)
+    case languageUnsupported(String)
+    case unreadableAudio(String)
+    case rangeInvalid(String)
+    case downloadFailed(String)
+    case cancelled
+
+    public var description: String {
+        switch self {
+        case let .modelMissing(engine, detail):
+            return "model for \(engine.rawValue) is missing (\(detail)); download it with `verbatim download --engine \(engine.rawValue)` or the library's `download` call, then retry"
+        case let .wordsUnsupported(why):
+            return "word list not supported: \(why); drop the word list or use another engine"
+        case let .languageUnsupported(why):
+            return "language not supported: \(why); pick a language the engine supports"
+        case let .unreadableAudio(why):
+            return "audio unreadable: \(why); check the path and that the file is an audio format macOS can decode"
+        case let .rangeInvalid(why):
+            return "range invalid: \(why)"
+        case let .downloadFailed(why):
+            return "download failed: \(why); check the network and run the download again"
+        case .cancelled:
+            return "cancelled; the recognizer stays loaded, call again to continue"
+        }
+    }
+}
+
+/// The range forms need the file's duration; every failure names the range and the duration.
+func rangeFailure(_ index: Int, _ asked: AskedRange, _ duration: Double, _ problem: String) -> VerbatimError {
+    .rangeInvalid("range \(index + 1) (from \(asked.from)) \(problem); the file lasts \(duration) s; use 0 <= FROM < \(duration) and TO within the file, or `end` / `TO-or-end`")
+}
+
+/// `valid` and `resolve` of the spec in one: the range actually used, or range_invalid.
+public func resolve(_ asked: AskedRange, duration: Double, index: Int = 0) throws -> TimeRange {
+    guard asked.from.isFinite, asked.from >= 0, asked.from < duration else {
+        throw rangeFailure(index, asked, duration, "starts outside the file")
+    }
+    switch asked.end {
+    case .fileEnd:
+        return TimeRange(from: asked.from, to: duration)
+    case let .at(to):
+        guard to.isFinite, asked.from < to else { throw rangeFailure(index, asked, duration, "ends before it starts") }
+        guard to <= duration else { throw rangeFailure(index, asked, duration, "ends past the file's end") }
+        return TimeRange(from: asked.from, to: to)
+    case let .atMost(to):
+        guard to.isFinite, asked.from < to else { throw rangeFailure(index, asked, duration, "ends before it starts") }
+        return TimeRange(from: asked.from, to: min(to, duration))
+    }
+}
+
+/// All ranges are checked before any is recognised: the first invalid one refuses the call.
+public func resolveAll(_ ranges: [AskedRange], duration: Double) throws -> [TimeRange] {
+    try ranges.enumerated().map { try resolve($1, duration: duration, index: $0) }
+}
