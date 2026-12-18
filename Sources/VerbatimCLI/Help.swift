@@ -31,7 +31,8 @@ usage:
   verbatim --help | -h | --version
   verbatim models --help | download --help
 
-files: any audio format macOS decodes (wav, m4a, mp3, aiff, caf, ...), any sample rate and channel count.
+files: audio files in these formats, which the tests read: wav, aiff, caf, m4a (AAC), flac; any sample rate
+  and channel count. Any other file is refused as unreadable audio (exit 5).
 
 options:
   --engine <engine>     which recognizer (required, see engines below)

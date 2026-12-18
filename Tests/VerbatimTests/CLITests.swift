@@ -134,7 +134,7 @@ let schema: [String: Any] = {
             #expect(r.status == 0 && r.err.isEmpty && !r.out.isEmpty, "\(arguments): \(r.err)")
         }
         let general = try verbatim(["--help"]).out
-        for needed in ["audio into words with start and end times", "offline", "wav, m4a, mp3, aiff, caf", "any sample rate",
+        for needed in ["audio into words with start and end times", "offline", "wav, aiff, caf, m4a (AAC), flac", "any sample rate", "refused as unreadable audio (exit 5)",
                        "--engine", "--language", "default de", "--range", "--words", "parakeet", "whisper", "apple-speech",
                        "apple-dictation", "no word list", "FROM:TO-or-end", "60:90", "one term per line",
                        "JSON document on stdout", "seconds from the start of the file", "one line on stderr",
@@ -144,6 +144,39 @@ let schema: [String: Any] = {
         #expect(try verbatim(["models", "--help"]).out.contains("never downloads"))
         #expect(try verbatim(["download", "--help"]).out.contains("only command that uses the network"))
         #expect(try verbatim(["--version"]).out == "0.1.0\n")
+    }
+
+    /// The help lists exactly the formats this test reads: German speech from `say`, converted by `afconvert`.
+    @Test func helpListsExactlyTheFormatsThatAreRead() throws {
+        let source = try TestAudio.speech(sentence, name: "sentence")
+        let candidates: [(ext: String, file: String, data: String)] = [
+            ("wav", "WAVE", "LEI16@22050"), ("aiff", "AIFF", "BEI16@22050"), ("caf", "caff", "LEI16@22050"),
+            ("m4a", "m4af", "aac"), ("mp3", "MPG3", ".mp3"), ("flac", "flac", "flac"),
+        ]
+        let duration = try AudioReader.duration(of: source)
+        var read: [String] = [], notRead: [String] = []
+        for c in candidates {
+            let out = TestAudio.directory.appendingPathComponent("format.\(c.ext)")
+            try? FileManager.default.removeItem(at: out)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/afconvert")
+            p.arguments = ["-f", c.file, "-d", c.data, source.path, out.path]
+            p.standardError = FileHandle.nullDevice
+            try p.run(); p.waitUntilExit()
+            guard p.terminationStatus == 0, let d = try? AudioReader.duration(of: out), abs(d - duration) < 0.3,
+                  let samples = try? AudioReader.read(out), !samples.isEmpty else { notRead.append(c.ext); continue }
+            let r = try verbatim([out.path, "--engine", "parakeet"])
+            #expect(r.status == 0 && r.out.lowercased().contains("spracherkennung"), "\(c.ext): \(r.err)")
+            read.append(c.ext)
+        }
+        let help = try verbatim(["--help"]).out
+        let line = help.split(separator: "\n").first { $0.hasPrefix("files:") }.map(String.init) ?? ""
+        for ext in read { #expect(line.contains(ext), "help doesn't list \(ext), which is read") }
+        for ext in notRead { #expect(!line.contains(ext), "help lists \(ext), which no test reads (afconvert or AVAudioFile refused it)") }
+        // anything else is unreadable_audio
+        let text = TestAudio.directory.appendingPathComponent("not-audio.wav")
+        try "this is not audio".write(to: text, atomically: true, encoding: .utf8)
+        #expect(try verbatim([text.path, "--engine", "parakeet"]).status == 5)
     }
 
     @Test func infoPlistIsEmbedded() throws {

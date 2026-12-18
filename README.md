@@ -5,7 +5,7 @@ you choose: Parakeet TDT v3 (FluidAudio 0.18.3), Whisper large-v3-turbo (Whisper
 Apple SpeechTranscriber, Apple DictationTranscriber. A Swift package (macOS 26, Apple silicon)
 with four library products and the command line tool `verbatim`.
 
-Built from spec snapshot `spec/`, source commit `adc0b3f0faa8dc33266f6c77d3f50e4686bad603`
+Built from spec snapshot `spec/`, source commit `41e3fe2205b950a97bb9e1b543caff5bd4070168`
 (first built from `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`; the fix run after the review brought it to the new snapshot).
 
 ## Status
