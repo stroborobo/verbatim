@@ -25,9 +25,15 @@ func run(_ command: Command) async throws {
     case .help:
         print(usage)
     case let .models(engine, language):
+        // Every check runs before anything is printed: a failing check leaves no partial output.
+        var lines: [String] = []
         for e in engine.map({ [$0] }) ?? Engine.allCases {
-            print("\(e.rawValue)\t\(try await check(e, language: language).rawValue)")
+            let state: String
+            do { state = try await check(e, language: language).rawValue }
+            catch VerbatimError.languageUnsupported { state = "unsupported" } // an Apple engine that doesn't list the language
+            lines.append("\(e.rawValue)\t\(state)")
         }
+        print(lines.joined(separator: "\n"))
     case let .download(engine, language):
         let last = Last()
         try await download(engine, language: language) { p in

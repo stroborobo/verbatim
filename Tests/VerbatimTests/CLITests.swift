@@ -5,11 +5,19 @@ import Testing
 /// Runs the built `verbatim` tool as a person would.
 struct Run { var status: Int32; var out: String; var err: String }
 
-func verbatim(_ arguments: [String]) throws -> Run {
+/// `environment` is added to the tool's; `sandbox` is a sandbox-exec profile the tool runs under.
+func verbatim(_ arguments: [String], environment: [String: String] = [:], sandbox: String? = nil) throws -> Run {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let p = Process()
-    p.executableURL = root.appendingPathComponent(".build/debug/VerbatimCLI")
-    p.arguments = arguments
+    let tool = root.appendingPathComponent(".build/debug/VerbatimCLI")
+    if let sandbox {
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+        p.arguments = ["-p", sandbox, tool.path] + arguments
+    } else {
+        p.executableURL = tool
+        p.arguments = arguments
+    }
+    p.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
     let out = Pipe(), err = Pipe()
     p.standardOutput = out
     p.standardError = err
@@ -81,6 +89,12 @@ let schema: [String: Any] = {
         }
         #expect(try verbatim([url.path, "--engine", "parakete"]).err.contains("did you mean `parakeet`"))
         #expect(try verbatim([url.path, "--engine", "whisper", "--langauge", "de"]).err.contains("did you mean `--language`"))
+    }
+
+    @Test func modelsSaysUnsupportedForALanguageAnAppleEngineDoesNotList() throws {
+        let r = try verbatim(["models", "--language", "xx-XX"])
+        #expect(r.status == 0, "\(r.err)")
+        #expect(r.out == "parakeet\tpresent\nwhisper\tpresent\napple-speech\tunsupported\napple-dictation\tunsupported\n")
     }
 
     @Test func modelsListsOneLinePerEngineAndNeverDownloads() throws {
