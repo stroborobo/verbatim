@@ -5,7 +5,7 @@ you choose: Parakeet TDT v3 (FluidAudio 0.18.3), Whisper large-v3-turbo (Whisper
 Apple SpeechTranscriber, Apple DictationTranscriber. A Swift package (macOS 26, Apple silicon)
 with four library products and the command line tool `verbatim`.
 
-Built from spec snapshot `spec/`, source commit `2b136cf35b0f6d63c7b51284bb8688b0f99562b3`
+Built from spec snapshot `spec/`, source commit `7ff5ce6ba28f583e1bf6167a4ce1d34b2797fb61`
 (first built from `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`; later runs brought it to newer snapshots).
 
 ## Status
@@ -16,10 +16,10 @@ Yardstick's check on a real two-hour recording (stays manual, per the spec).
 ## Use
 
 ```
-make install                      # builds and puts `verbatim` into ~/.local/bin (PREFIX=...)
-verbatim models                   # which models are present (never downloads)
-verbatim download --engine whisper
-verbatim talk.m4a --engine parakeet --range 60:90 --range 120:end --words terms.txt
+make build                        # builds the tool as build/verbatim; nothing installs it elsewhere
+build/verbatim models                   # which models are present (never downloads)
+build/verbatim download --engine whisper
+build/verbatim talk.m4a --engine parakeet --range 60:90 --range 120:end --words terms.txt
 ```
 
 Library: add the package by path or git URL and link only the products you need.
@@ -42,8 +42,8 @@ sample (`Transcript.origin` says which). Cancelling the task cancels the call
 (`VerbatimError.cancelled`) and leaves the recognizer loaded.
 
 The command line tool's product is named `VerbatimCLI` in the package (a product `verbatim` collides
-with the library product `Verbatim` on a case-insensitive file system); `make install` installs it
-as `verbatim`.
+with the library product `Verbatim` on a case-insensitive file system); `make build` leaves it as
+`build/verbatim`.
 
 ## Tests
 
@@ -115,7 +115,7 @@ Decisions on points the spec leaves open (Decision rules); "could adopt" = the s
   FluidAudio finds incomplete) carries the engine's message and the next step (delete the model files and run
   `verbatim download` again). `recognition_failed`: any error FluidAudio, WhisperKit or CoreML throws during
   a transcription, with its message and what to do next. Both exit 1.
-- `verbatim --help`, `models --help`, `download --help` and `--version` (prints the version of the spec snapshot, 0.1.4; a test compares it with the spec's `-- version:` line) are in `Sources/VerbatimCLI/Help.swift`. The help ends with a worked example: a call with a `--range` and the JSON it prints, two words long, produced by the tool's own encoder from sample values and checked against the output schema by a test.
+- `verbatim --help`, `models --help`, `download --help` and `--version` (prints the version of the spec snapshot, 0.1.5; a test compares it with the spec's `-- version:` line) are in `Sources/VerbatimCLI/Help.swift`. The help ends with a worked example: a call with a `--range` and the JSON it prints, two words long, produced by the tool's own encoder from sample values and checked against the output schema by a test.
 - `verbatim models` runs every check, then prints; an Apple engine that doesn't list the language prints
   `unsupported`; exit 0.
 - Options: a single dash, `--opt=value` and a repeated `--engine`/`--language`/`--words` are usage errors (exit 2).

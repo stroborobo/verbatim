@@ -2,11 +2,10 @@
 # Swift comes from the system's Xcode (Apple's SDK is needed), so no command here goes
 # through Nix; the flake only provides the dev shell.
 
-PREFIX ?= $(HOME)/.local
 SWIFT_SOURCES := $(shell find Sources Package.swift -type f)
 
 # The command line tool's product is named VerbatimCLI: a product named `verbatim` collides with the
-# library product `Verbatim` on a case-insensitive file system. `make install` installs it as `verbatim`.
+# library product `Verbatim` on a case-insensitive file system. `make build` leaves it as build/verbatim.
 build/verbatim: $(SWIFT_SOURCES)
 	swift build --configuration release --product VerbatimCLI
 	install -d build
@@ -21,7 +20,7 @@ build/fluidaudiocli: Package.resolved
 	install -d build
 	install -m 755 build/fluidaudio/release/fluidaudiocli build/fluidaudiocli
 
-.PHONY: build test install clean
+.PHONY: build test clean
 
 build: build/verbatim
 
@@ -29,10 +28,6 @@ build: build/verbatim
 test: build/fluidaudiocli
 	swift build --product VerbatimCLI
 	swift test
-
-install: build/verbatim
-	install -d $(DESTDIR)$(PREFIX)/bin
-	install -m 755 build/verbatim $(DESTDIR)$(PREFIX)/bin/verbatim
 
 # Removes every build product and generated output, probes included; fetched sources stay, so a
 # rebuild needs no network. `-r` only for real directories, never for links.

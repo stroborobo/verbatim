@@ -1,7 +1,7 @@
 import Verbatim
 
 /// Version printed by `verbatim --version`.
-let version = "0.1.4"
+let version = "0.1.5"
 
 enum HelpTopic: Equatable { case general, models, download }
 
