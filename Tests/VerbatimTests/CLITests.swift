@@ -158,6 +158,17 @@ let schema: [String: Any] = {
                        "exit codes", "never downloaded unasked", "verbatim models", "verbatim download", "examples"] {
             #expect(general.contains(needed), "help lacks `\(needed)`")
         }
+        // the worked example: the JSON under the call is a document of the output schema, for that call
+        let lines = general.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let open = try #require(lines.firstIndex { $0 == "  {" })
+        let close = try #require(lines.firstIndex { $0 == "  }" })
+        let example = try JSONSerialization.jsonObject(with: Data(lines[open...close].joined(separator: "\n").utf8))
+        #expect(JSONSchema.validate(example, against: schema).isEmpty, "\(JSONSchema.validate(example, against: schema))")
+        let shown = try #require(example as? [String: Any])
+        let transcripts = try #require(shown["transcripts"] as? [[String: Any]])
+        #expect(transcripts.count == 1 && transcripts[0]["range"] as? [String: Double] == ["from": 60, "to": 90])
+        #expect((transcripts[0]["wordTimings"] as? [[String: Any]])?.count == 2)
+        #expect(lines[..<open].contains("  verbatim talk.m4a --engine parakeet --range 60:90"))
         #expect(try verbatim(["models", "--help"]).out.contains("never downloads"))
         #expect(try verbatim(["download", "--help"]).out.contains("only command that uses the network"))
         // the version is the spec's

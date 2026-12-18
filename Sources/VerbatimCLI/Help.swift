@@ -1,5 +1,7 @@
+import Verbatim
+
 /// Version printed by `verbatim --version`.
-let version = "0.1.2"
+let version = "0.1.3"
 
 enum HelpTopic: Equatable { case general, models, download }
 
@@ -67,7 +69,23 @@ examples:
   verbatim talk.m4a --engine whisper --language en --range 60:90 --range 120:end
   verbatim talk.m4a --engine apple-dictation --words terms.txt
   verbatim models
+
+worked example, a call with a range and the JSON it prints (shortened to two words; a transcript's `range` is
+null without --range; `confidence` is left out by engines that give none):
+
+  verbatim talk.m4a --engine parakeet --range 60:90
+
+\(workedExampleOutput)
 """
+
+/// The output of the example call above: made by the tool's own encoder from sample values, so the help can't
+/// drift from what the tool prints. Indented to sit under the call.
+private let workedExampleOutput: String = {
+    let words = [Word(text: "Guten", start: 60.25, end: 60.5, confidence: 0.75), Word(text: "Tag", start: 60.5, end: 60.75, confidence: 0.5)]
+    let transcript = Transcript(engine: .parakeet, language: "de", origin: .fileStart, range: TimeRange(from: 60, to: 90), words: words)
+    guard let data = try? document(engine: .parakeet, language: "de", audioFile: "talk.m4a", duration: 312.5, transcripts: [transcript]) else { return "" }
+    return String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).map { "  " + $0 }.joined(separator: "\n")
+}()
 
 private let modelsHelp = """
 verbatim models [--engine <engine>] [--language <bcp47>]
