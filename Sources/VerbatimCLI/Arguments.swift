@@ -58,10 +58,11 @@ func parseRange(_ text: String) throws -> AskedRange {
 func parse(_ arguments: [String]) throws -> Command {
     var args = arguments
     if args.isEmpty { throw UsageError(message: "no arguments; see `verbatim --help`") }
-    if args == ["--help"] || args == ["-h"] { return .help(.general) }
+    // --help or -h anywhere: the help of this call's command and nothing else, whatever the other arguments are
+    if args.contains("--help") || args.contains("-h") {
+        return .help(args[0] == "models" ? .models : args[0] == "download" ? .download : .general)
+    }
     if args == ["--version"] { return .version }
-    if args == ["models", "--help"] || args == ["models", "-h"] { return .help(.models) }
-    if args == ["download", "--help"] || args == ["download", "-h"] { return .help(.download) }
     var subcommand: String?
     if args[0] == "models" || args[0] == "download" { subcommand = args.removeFirst() }
 

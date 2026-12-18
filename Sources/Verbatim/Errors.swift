@@ -44,6 +44,9 @@ func rangeFailure(_ index: Int, _ asked: AskedRange, _ duration: Double, _ probl
 
 /// `valid` and `resolve` of the spec in one: the range actually used, or range_invalid.
 package func resolve(_ asked: AskedRange, duration: Double, index: Int = 0) throws -> TimeRange {
+    guard duration > 0 else {
+        throw VerbatimError.rangeInvalid("range \(index + 1) (from \(asked.from)): the file has no audio (it lasts 0 s), so no range can be used; leave out --range")
+    }
     guard asked.from.isFinite, asked.from >= 0, asked.from < duration else {
         throw rangeFailure(index, asked, duration, "starts outside the file")
     }

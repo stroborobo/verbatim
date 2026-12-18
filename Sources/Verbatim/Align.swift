@@ -19,12 +19,17 @@ package func alignWords(original: [Word], rescored: [String]) -> [Word] {
     var i = 0, j = 0
     var lastEnd = original.first?.start ?? 0
 
-    func emitRun(_ old: ArraySlice<Word>, _ new: ArraySlice<String>) {
+    func emitRun(_ old: ArraySlice<Word>, _ new: ArraySlice<String>, next: Word?) {
         guard !new.isEmpty else { return }
-        let from = old.first?.start ?? lastEnd
-        let to = old.last?.end ?? lastEnd
-        out += spreadWords(Array(new), from: from, to: to, confidence: old.compactMap(\.confidence).max())
-        lastEnd = to
+        let confidence = old.compactMap(\.confidence).max()
+        if let first = old.first, let last = old.last {
+            out += spreadWords(Array(new), from: first.start, to: last.end, confidence: confidence)
+            lastEnd = last.end
+        } else {
+            // only inserted: the words go into the gap before the next kept word
+            out += placedBetween(Array(new), from: lastEnd, to: next?.start, confidence: confidence)
+            lastEnd = out.last?.end ?? lastEnd
+        }
     }
 
     while i < n || j < m {
@@ -36,10 +41,17 @@ package func alignWords(original: [Word], rescored: [String]) -> [Word] {
         var di = i, dj = j
         while di < n, removed.contains(di) { di += 1 }
         while dj < m, inserted.contains(dj) { dj += 1 }
-        emitRun(original[i..<di], rescored[j..<dj])
+        emitRun(original[i..<di], rescored[j..<dj], next: di < n ? original[di] : nil)
         i = di; j = dj
     }
     return out
+}
+
+/// `parts` as words in the gap from `from` to `to` (the next word's start), never of zero length: where there is
+/// no gap, they follow `from` at 20 ms each.
+package func placedBetween(_ parts: [String], from: Double, to: Double?, confidence: Double?) -> [Word] {
+    let end = to.flatMap { $0 > from ? $0 : nil } ?? from + 0.02 * Double(parts.count)
+    return spreadWords(parts, from: from, to: end, confidence: confidence)
 }
 
 /// `parts` as words that share the span `from`...`to` in equal steps, in order.

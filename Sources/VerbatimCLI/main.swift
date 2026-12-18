@@ -42,12 +42,12 @@ func run(_ command: Command) async throws {
         }
         FileHandle.standardError.write(Data("verbatim: \(engine.rawValue) is ready\n".utf8))
     case let .transcribe(file, engine, language, ranges, wordsFile):
-        let words = try wordsFile.map(readWords) ?? []
         let url = URL(fileURLWithPath: file)
         // unreadable audio and invalid ranges fail before a model is loaded
         let duration = try AudioReader.duration(of: url)
         _ = try resolveAll(ranges, duration: duration)
         try await validate(engine, language: language)
+        let words = try wordsFile.map(readWords) ?? []
         let recognizer = try await load(engine, words: words)
         let transcripts = try await recognizer.transcribe(file: url, ranges: ranges, language: language)
         // stdout gets the whole document or nothing

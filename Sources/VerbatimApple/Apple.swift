@@ -198,13 +198,23 @@ public actor AppleRecognizer: RecognizerEngine {
         return nil
     }
 
-    /// One word per run with a time range; a run holding several words shares its span between them.
+    /// One word per run with a time range; a run holding several words shares its span between them. Text
+    /// in a run without a time is never dropped: it takes the span between its neighbours (a run of only
+    /// whitespace has no words and is skipped).
     static func words(in text: AttributedString) -> [Word] {
+        let runs = text.runs.map { run in
+            (parts: String(text[run.range].characters).split(whereSeparator: \.isWhitespace).map(String.init),
+             range: run[AttributeScopes.SpeechAttributes.TimeRangeAttribute.self].map { (from: $0.start.seconds, to: $0.end.seconds) })
+        }.filter { !$0.parts.isEmpty }
         var out: [Word] = []
-        for run in text.runs {
-            guard let range = run[AttributeScopes.SpeechAttributes.TimeRangeAttribute.self] else { continue }
-            let parts = String(text[run.range].characters).split(whereSeparator: \.isWhitespace).map(String.init)
-            out += spreadWords(parts, from: range.start.seconds, to: range.end.seconds, confidence: nil)
+        for (k, run) in runs.enumerated() {
+            if let range = run.range {
+                out += spreadWords(run.parts, from: range.from, to: range.to, confidence: nil)
+            } else {
+                let from = out.last?.end ?? 0
+                let next = runs[(k + 1)...].lazy.compactMap(\.range).first?.from
+                out += placedBetween(run.parts, from: from, to: next, confidence: nil)
+            }
         }
         return out
     }
@@ -239,8 +249,8 @@ public actor AppleRecognizer: RecognizerEngine {
             status.pointee = .haveData
             return input
         }
-        if let error { throw VerbatimError.recognitionFailed(engine: .appleSpeech, detail: engineMessage(error)) }
-        if status == .error { throw VerbatimError.recognitionFailed(engine: .appleSpeech, detail: "the audio converter failed without saying why") }
+        if let error { throw AudioConversionError(message: engineMessage(error)) }
+        if status == .error { throw AudioConversionError(message: "the audio converter failed without saying why") }
         return output
     }
 }
