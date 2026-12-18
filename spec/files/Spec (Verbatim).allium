@@ -577,8 +577,12 @@ surface CommandLine {
         -- an agent can use it without other documentation (Bo, 2026-12-18
         -- in chat): what it does in one sentence (audio into words with
         -- start and end times, offline, with a chosen recognizer); which
-        -- files it reads (any audio format macOS decodes, e.g. wav, m4a,
-        -- mp3, aiff, caf, any sample rate and channel count); each option
+        -- files it reads, as a concrete list of the formats a test reads
+        -- (generated with `say` and `afconvert`: wav, aiff, caf, m4a with
+        -- AAC, mp3, flac, as far as the system's AVAudioFile opens them),
+        -- any sample rate and channel count, and that other files are
+        -- refused as unreadable_audio (Bo, 2026-12-18 in chat: "anything
+        -- macOS reads" says nothing); each option
         -- with its default; each engine in one line, with whether it takes
         -- a word list; the range forms with examples; the word-list file
         -- format; the output (one JSON document on stdout, what it holds,
