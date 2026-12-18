@@ -375,14 +375,20 @@ rule TranscribeRefused {
             Failed(unreadable_audio)
         else if not ranges.all(a => valid(a, file)):
             Failed(range_invalid)
-        else if not supports(recognizer.engine, language):
-            Failed(language_unsupported)
         else if not usable(recognizer, language):
             Failed(model_missing)
+        else if engine_rejects(recognizer.engine, language):
+            Failed(language_unsupported)
 
     -- range_invalid names the first invalid range, says what is wrong
-    -- and gives the file's duration. language_unsupported names the
-    -- languages the engine supports where the engine can list them.
+    -- and gives the file's duration.
+    -- Verbatim keeps no list of languages of its own and checks none
+    -- beforehand: a language the engine accepts is used; when the
+    -- engine rejects it, its error is translated into
+    -- language_unsupported, carrying the engine's message (chat with
+    -- Bo, after Diva's second read). An engine that silently accepts a
+    -- language it can't handle gives poor words, not a failure: a known
+    -- limit.
     -- model_missing here: an Apple engine's assets for this language
     -- are not installed.
     -- Language per engine: parakeet takes it as FluidAudio's language,
@@ -390,19 +396,20 @@ rule TranscribeRefused {
     -- detects the language itself; read in FluidAudio 0.18.3); whisper
     -- as its decoding language with detection off; the Apple engines as
     -- their locale, with the analyzer set up per call.
-    -- usable(recognizer, language): supported, and for the Apple
-    -- engines their assets for the language are installed.
+    -- usable(recognizer, language): for the Apple engines, their assets
+    -- for the language are installed; always true for the others.
 }
 
 rule TranscribeSamplesRefused {
     when: TranscribeSamples(caller, recognizer, samples, language)
     ensures:
-        if not supports(recognizer.engine, language):
-            Failed(language_unsupported)
-        else if not usable(recognizer, language):
+        if not usable(recognizer, language):
             Failed(model_missing)
+        else if engine_rejects(recognizer.engine, language):
+            Failed(language_unsupported)
 
-    -- The same language checks as TranscribeRefused, in the same order.
+    -- The same language handling as TranscribeRefused, in the same
+    -- order.
 }
 
 rule Cancel {
