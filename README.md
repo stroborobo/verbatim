@@ -5,8 +5,8 @@ you choose: Parakeet TDT v3 (FluidAudio 0.18.3), Whisper large-v3-turbo (Whisper
 Apple SpeechTranscriber, Apple DictationTranscriber. A Swift package (macOS 26, Apple silicon)
 with four library products and the command line tool `verbatim`.
 
-Built from spec snapshot `spec/`, source commit `41e3fe2205b950a97bb9e1b543caff5bd4070168`
-(first built from `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`; the fix run after the review brought it to the new snapshot).
+Built from spec snapshot `spec/`, source commit `f48cdfa28187f5bd5c1706d3001dc8025f230332`
+(first built from `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`; later runs brought it to newer snapshots).
 
 ## Status
 
@@ -115,18 +115,44 @@ Decisions on points the spec leaves open (Decision rules); "could adopt" = the s
   FluidAudio finds incomplete) carries the engine's message and the next step (delete the model files and run
   `verbatim download` again). `recognition_failed`: any error FluidAudio, WhisperKit or CoreML throws during
   a transcription, with its message and what to do next. Both exit 1.
-- `verbatim --help`, `models --help`, `download --help` and `--version` (prints the version of the spec snapshot, 0.1.1; a test compares it with the spec's `-- version:` line) are in `Sources/VerbatimCLI/Help.swift`.
+- `verbatim --help`, `models --help`, `download --help` and `--version` (prints the version of the spec snapshot, 0.1.2; a test compares it with the spec's `-- version:` line) are in `Sources/VerbatimCLI/Help.swift`.
 - `verbatim models` runs every check, then prints; an Apple engine that doesn't list the language prints
   `unsupported`; exit 0.
 - Options: a single dash, `--opt=value` and a repeated `--engine`/`--language`/`--words` are usage errors (exit 2).
   `--range` may repeat.
 - Ctrl-C: the tool has no handler, the default action ends it by SIGINT (shell status 130) with nothing on stdout (tested).
 - Buffers below an engine's minimum are padded with silence (the spec leaves how to the builder).
-- A word list for Parakeet needs the audio, so a whole file with a word list is read as samples
-  instead of FluidAudio's disk-backed path (memory use grows with the file).
+- A Parakeet word list is applied per segment: FluidAudio decodes the file on its disk-backed path, and the CTC
+  rescoring then reads about 60 s of audio at a time (a segment ends at the first pause of 0.25 s after 60 s, at
+  the latest at a word start after 90 s; a word never spans two segments). Memory no longer grows with the file
+  (numbers under Measurements). The spotter sees a segment instead of the file, so a rescored term may differ at
+  a place or two from the unsegmented result; no word is lost or doubled (test).
+- Parakeet takes no word-list term shorter than 3 characters (FluidAudio would skip it silently):
+  `words_unsupported`, drop the term or use another engine.
+- Library surface: `Recognizer` (`engine`, `transcribe` for buffers and files) is public; the engines'
+  hooks (`recognize`, `recognizeWholeFile`, the call queue) and the shared helpers are `package` access.
+  `VerbatimApple` takes an `AppleEngine` (`.speech`, `.dictation`), so another engine can't be passed.
+- The libraries build with Swift's complete strict concurrency checking (language mode 5 stays: FluidAudio and
+  WhisperKit are not clean). `unsafeFlags` (the executable's Info.plist) don't stop the library products from
+  being used as a versioned, path or `--package-path` dependency (`probe/consumer`).
 - JSON numbers are written as the engines give them, without rounding.
 - Real downloads are not tested (they would fetch models that are already there); tests check that
   `check` reads only and `download` of present models changes nothing.
+
+## Measurements of the 0.1.2 run (generated German speech, 5 and 10 min, 3-term word list, release build, `/usr/bin/time -l`)
+
+| | wall | peak RSS |
+|---|---|---|
+| Parakeet, word list, whole file read into memory (0.1.1), 5 min | 2.9 s | 176 MB |
+| same, 10 min | 5.3 s | 221 MB |
+| Parakeet, word list, per segment (0.1.2), 5 min | 3.4 s | 158 MB |
+| same, 10 min | 5.4 s | 167 MB |
+| Parakeet without a word list, 5 min / 10 min | 1.0 s / 1.7 s | 142 MB / 162 MB |
+
+Growth from 5 to 10 min: +45 MB before, +9 MB after.
+
+Whisper with `chunkingStrategy: .vad` (not adopted; `probe/vad`), 10 min: 31.8 s against 36.8 s (14 % faster), 26 of
+1650 words differ, equal words start up to 0.26 s apart (median 0, 95th percentile 0.1 s).
 
 ## Probes
 

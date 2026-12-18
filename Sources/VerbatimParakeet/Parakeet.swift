@@ -8,21 +8,35 @@ import Verbatim
 actor ModelAccess {
     static let shared = ModelAccess()
     private var loads = 0, downloads = 0
+    /// What `offlineMode` was before the first of the running calls, put back when the last one ends: the
+    /// flag is process-wide and belongs to the caller's own FluidAudio use as well.
+    private var before: Bool?
+
+    private func enter(offline: Bool) {
+        if before == nil { before = ModelHub.offlineMode }
+        ModelHub.offlineMode = offline
+    }
+
+    private func leave() {
+        guard loads + downloads == 0, let before else { return }
+        ModelHub.offlineMode = before
+        self.before = nil
+    }
 
     // TODO(perf): polling every 50 ms; fine while loads and downloads last seconds or longer and rarely meet
     func offline<T: Sendable>(_ body: @Sendable () async throws -> T) async throws -> T {
         while downloads > 0 { try await Task.sleep(for: .milliseconds(50)) }
         loads += 1
-        ModelHub.offlineMode = true
-        defer { loads -= 1 }
+        enter(offline: true)
+        defer { loads -= 1; leave() }
         return try await body()
     }
 
     func online<T: Sendable>(_ body: @Sendable () async throws -> T) async throws -> T {
         while loads > 0 { try await Task.sleep(for: .milliseconds(50)) }
         downloads += 1
-        ModelHub.offlineMode = false
-        defer { downloads -= 1 }
+        enter(offline: false)
+        defer { downloads -= 1; leave() }
         return try await body()
     }
 }
@@ -44,7 +58,7 @@ public enum ParakeetModels {
     /// untouched. FluidAudio only counts complete model bundles as present, so a failed or cancelled
     /// download leaves nothing `check` would accept.
     public static func download(progress: DownloadProgressHandler? = nil) async throws {
-        func handler(_ name: String) -> ProgressHandler? {
+        @Sendable func handler(_ name: String) -> ProgressHandler? {
             progress.map { report in { @Sendable p in report(DownloadProgress(fraction: p.fractionCompleted, message: name)) } }
         }
         do {
@@ -168,7 +182,7 @@ public actor ParakeetRecognizer: RecognizerEngine {
         let padded = samples.count >= minimum ? samples : samples + [Float](repeating: 0, count: minimum - samples.count)
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         let result = try await manager.transcribe(padded, decoderState: &state, language: lang)
-        return await words(of: result) { range in
+        return try await words(of: result) { range in
             let from = min(Int(range.from * Double(Defaults.sampleRate)), padded.count)
             return Array(padded[from..<min(Int(range.to * Double(Defaults.sampleRate)) + 1, padded.count)])
         }
@@ -181,7 +195,7 @@ public actor ParakeetRecognizer: RecognizerEngine {
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         do {
             let result = try await manager.transcribe(url, decoderState: &state, language: lang)
-            return await words(of: result) { try? AudioReader.read(url, range: $0) ?? [] }
+            return try await words(of: result) { try AudioReader.read(url, range: $0) }
         } catch ASRError.invalidAudioData {
             // too short for FluidAudio's file path: the padded samples path takes it, as it does a range of it
             return nil
@@ -191,7 +205,7 @@ public actor ParakeetRecognizer: RecognizerEngine {
     /// The words of a decode. With a word list, the text is rescored segment by segment against the CTC
     /// spotter, which needs the segment's audio (`audio` gives it, times in seconds from the decoded audio's start):
     /// the spotter's memory then grows with a segment, not with the file.
-    private func words(of result: ASRResult, audio: @Sendable (TimeRange) -> [Float]?) async -> [Word] {
+    private func words(of result: ASRResult, audio: @Sendable (TimeRange) throws -> [Float]) async throws -> [Word] {
         let timings = result.tokenTimings ?? []
         let tokens = timings.map { Token(text: $0.token, start: $0.startTime, end: $0.endTime, confidence: Double($0.confidence)) }
         guard let boost, !timings.isEmpty else { return mergeTokens(tokens) }
@@ -203,10 +217,11 @@ public actor ParakeetRecognizer: RecognizerEngine {
             guard let first = part.first, let last = part.last else { continue }
             let from = max(first.startTime - 0.5, 0)
             let to = last.endTime + 0.5
-            guard let samples = audio(TimeRange(from: from, to: to)), !samples.isEmpty else { out += words; continue }
+            let samples = try audio(TimeRange(from: from, to: to))
+            guard !samples.isEmpty else { out += words; continue }
             let local = part.map { TokenTiming(token: $0.token, tokenId: $0.tokenId, startTime: $0.startTime - from, endTime: $0.endTime - from, confidence: $0.confidence) }
             let text = words.map(\.text).joined(separator: " ")
-            guard await boost.hasCTCRescoringCandidates(text: text, tokenTimings: local),
+            guard boost.hasCTCRescoringCandidates(text: text, tokenTimings: local),
                   let rescored = await boost.rescore(text: text, tokenTimings: local, audioSamples: samples),
                   rescored.wasModified
             else { out += words; continue }

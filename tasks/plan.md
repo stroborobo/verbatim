@@ -1,34 +1,18 @@
-# Implementation Plan: Verbatim, fix run after the build review
+# Implementation Plan: Verbatim, run 0.1.2 (the items the 0.1.1 run left open)
 
 ## Overview
-Snapshot 37d704cd (spec/) plus the review findings of the session that started this run. The earlier plan
-(11 tasks, all done) is replaced; its work is in git history.
+Snapshot f48cdfa2 (only the version changed). Everything the 0.1.1 report listed as not done, except the 2 h
+measurement (Bo: 5 and 10 min are enough) and D12 (probes stay).
 
 ## Architecture Decisions
-- New `VerbatimError.loadFailed(engine, detail)`: a present model that fails to load, or any untyped engine
-  error during a call (wrapped in `Recognizer.guarded`); description says what to do next; CLI exit 1.
-- `modelMissing` carries an optional `language`, so the Apple download hint reads `--language <tag>`.
-- `verbatim models` collects all lines, prints after every check ran; `unsupported` for an Apple language
-  the engine doesn't list; exit 0.
-- Whisper: tokenizer from the cache (`ModelUtilities.loadTokenizer`, no network) before the model loads; the
-  word-list limit is checked there.
-- Tests that need a missing model run the CLI with `CFFIXED_USER_HOME` pointing to an empty folder (models are
-  looked up below the home folder); a download-failure test additionally runs under `sandbox-exec` with the
-  network denied, after proving the sandbox blocks the network.
+- Parakeet with a word list: FluidAudio's disk-backed decode, then CTC rescoring per ~60 s segment.
+- `Recognizer` public (transcribe only); `RecognizerEngine` and the helpers `package`.
+- `AppleEngine` type for the Apple modules; `WhisperKitLayout` marks the WhisperKit 1.1.1 internals.
 
 ## Task List
-- [x] F1 load_failed + wrapping of engine errors (findings 1, 9) incl. tests
-- [x] F2 Apple download hint with --language (2); order of language_unsupported/model_missing tests (11)
-- [x] F3 `models`: collect, unsupported, exit 0 (3)
-- [x] F4 Whisper limit before load (5); verify no download in Whisper/CTC load paths (unverified items)
-- [x] F5 Arguments: single-dash, `--opt=value`, repeats (7)
-- [x] F6 Tests: parity explicit failure (6), CLI exit 3 and 6, SIGINT 130 (8), cancel Whisper/Apple (11); stale comment (10)
-- [x] F7 README, report
-
-## Risks
-| Risk | Impact | Mitigation |
-|---|---|---|
-| A test downloads models | High | temp home + network-denied sandbox, proven first |
-
-## Open Questions
-None.
+- [x] 1 C3 per-segment rescoring, measured at 5 and 10 min; border test
+- [x] 2 C7 Whisper VAD measured (probe/vad), not adopted
+- [x] 3 A8 AppleEngine, D1 package access, D4 WhisperKitLayout, D7/D8 small items
+- [x] 4 D9 consumer package, D10 strict concurrency
+- [x] 5 B7 force unwraps, A1 concurrent-load test, minimum term length
+- [x] 6 README, report

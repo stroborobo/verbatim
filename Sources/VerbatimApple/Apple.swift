@@ -95,7 +95,6 @@ public actor AppleRecognizer: RecognizerEngine {
     /// and the warm-up (it needs a language) happens on the first call for each language.
     /// `words` (contextual strings) work for apple_dictation only; apple_speech refuses them.
     public static func load(_ apple: AppleEngine, words: [String] = []) throws -> AppleRecognizer {
-        let engine = apple.engine
         if apple == .speech, !words.isEmpty {
             throw VerbatimError.wordsUnsupported("apple-speech takes no word list (its model ignores contextual strings); use apple-dictation, whisper or parakeet")
         }
@@ -203,7 +202,7 @@ public actor AppleRecognizer: RecognizerEngine {
     static func words(in text: AttributedString) -> [Word] {
         var out: [Word] = []
         for run in text.runs {
-            guard let range = run.audioTimeRange else { continue }
+            guard let range = run[AttributeScopes.SpeechAttributes.TimeRangeAttribute.self] else { continue }
             let parts = String(text[run.range].characters).split(whereSeparator: \.isWhitespace).map(String.init)
             out += spreadWords(parts, from: range.start.seconds, to: range.end.seconds, confidence: nil)
         }

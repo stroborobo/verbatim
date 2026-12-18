@@ -1,6 +1,11 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// The libraries are checked for data races as in Swift 6 mode (the language mode stays 5: FluidAudio and
+// WhisperKit are not Sendable-clean). The command line's `unsafeFlags` only affects the executable target, so
+// the library products work as dependencies (probe/consumer).
+let strict: [SwiftSetting] = [.enableExperimentalFeature("StrictConcurrency")]
+
 let package = Package(
     name: "Verbatim",
     platforms: [.macOS("26.0")],
@@ -16,14 +21,14 @@ let package = Package(
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", exact: "1.1.1"),
     ],
     targets: [
-        .target(name: "Verbatim"),
+        .target(name: "Verbatim", swiftSettings: strict),
         .target(name: "VerbatimParakeet", dependencies: [
             "Verbatim", .product(name: "FluidAudio", package: "FluidAudio"),
-        ]),
+        ], swiftSettings: strict),
         .target(name: "VerbatimWhisper", dependencies: [
             "Verbatim", .product(name: "WhisperKit", package: "WhisperKit"),
-        ]),
-        .target(name: "VerbatimApple", dependencies: ["Verbatim"]),
+        ], swiftSettings: strict),
+        .target(name: "VerbatimApple", dependencies: ["Verbatim"], swiftSettings: strict),
         .executableTarget(
             name: "VerbatimCLI",
             dependencies: ["Verbatim", "VerbatimParakeet", "VerbatimWhisper", "VerbatimApple"],

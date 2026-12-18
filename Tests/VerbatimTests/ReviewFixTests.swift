@@ -182,6 +182,29 @@ enum AnyRecognizer {
         #expect(x.words == alone && y.words == alone)
     }
 
+    /// Two loads at once: FluidAudio's `offlineMode` is process-wide, so the first to finish must not switch it off
+    /// under the other (the other would then be free to download). A sampler watches it for the whole time.
+    @Test func twoConcurrentLoadsStayOfflineUntilBothAreDone() async throws {
+        actor Sampler { var offWhileLoading = 0; func note(_ off: Bool) { if off { offWhileLoading += 1 } } }
+        let sampler = Sampler()
+        let watching = Task {
+            while !Task.isCancelled {
+                await sampler.note(!ModelHub.offlineMode)
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        async let a = ParakeetRecognizer.load(words: ["Elbe"])
+        async let b = ParakeetRecognizer.load()
+        let (x, y) = try await (a, b)
+        // sampled right after both are done: the flag is back, and no sample during the loads saw it off
+        #expect(!ModelHub.offlineMode)
+        watching.cancel()
+        _ = (x, y)
+        // samples before the loads began (20 ms) and after they ended count as off; at most those few
+        #expect(await sampler.offWhileLoading <= 8, "offline mode was off during a load")
+    }
+
     @Test func loadsAndDownloadsNeverOverlap() async throws {
         let log = Log()
         async let load1: Void = ModelAccess.shared.offline { await log.add("load1+"); try await Task.sleep(for: .milliseconds(200)); #expect(ModelHub.offlineMode); await log.add("load1-") }
