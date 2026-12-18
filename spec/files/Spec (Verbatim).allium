@@ -1,5 +1,5 @@
 -- allium: 3
--- version: 0.1.2
+-- version: 0.1.3
 -- Spec (Verbatim).allium
 
 -- Scope: Verbatim, a Swift package (library and command line tool)
@@ -598,7 +598,13 @@ surface CommandLine {
         -- times in seconds from the file's start); errors (one line on
         -- stderr) and the exit codes; that models are never downloaded
         -- unasked and how `models` and `download` handle them; three or
-        -- four example calls. `verbatim --version` prints the version
+        -- four example calls; and a short example of the output JSON,
+        -- so its shape (one object, a list of transcripts, each with a
+        -- list of words) is clear without the schema (Bo, 2026-12-18 in
+        -- chat: field names alone don't say what is an object or a list).
+        -- The example is produced by the tool's own encoder from sample
+        -- values, so it can't drift from the real output.
+        -- `verbatim --version` prints the version
         -- this spec sets (its `-- version:` line, e.g. 0.1.0).
         -- The help describes what the tool already does and promises
         -- nothing beyond it: no new format, option or behaviour comes
