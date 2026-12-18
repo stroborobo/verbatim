@@ -1,23 +1,20 @@
 import Foundation
+import Synchronization
 import Verbatim
-import VerbatimParakeet
 
 /// One term per line; empty lines ignored.
 func readWords(_ path: String) throws -> [String] {
-    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
-        throw UsageError(message: "cannot read the word list `\(path)`; give a text file with one term per line")
+    let text: String
+    do { text = try String(contentsOfFile: path, encoding: .utf8) } catch {
+        throw UsageError(message: "cannot read the word list `\(path)` (\(engineMessage(error))); give a text file with one term per line")
     }
     return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
 }
 
-final class Last: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = -1
-    func changed(to new: Int) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        defer { value = new }
-        return new != value
-    }
+/// Remembers the last percentage shown, so a progress line is printed only when it changes.
+final class Last: Sendable {
+    private let value = Mutex(-1)
+    func changed(to new: Int) -> Bool { value.withLock { old in defer { old = new }; return new != old } }
 }
 
 func run(_ command: Command) async throws {
@@ -60,7 +57,7 @@ func run(_ command: Command) async throws {
 }
 
 func main() async {
-    ParakeetModels.silenceConsoleLog()
+    silenceEngineLogs()
     do {
         let command = try parse(Array(CommandLine.arguments.dropFirst()))
         try await run(command)

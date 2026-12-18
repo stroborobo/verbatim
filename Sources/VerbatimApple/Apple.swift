@@ -6,7 +6,7 @@ import Verbatim
 
 /// Whether the system's speech assets for a language are installed, and how to install them.
 public enum AppleModels {
-    static func module(_ engine: Engine, locale: Locale, words: [String] = []) -> any SpeechModule {
+    static func module(_ engine: Engine, locale: Locale) -> any SpeechModule {
         switch engine {
         case .appleDictation:
             return DictationTranscriber(locale: locale, preset: .timeIndexedLongDictation)
@@ -34,11 +34,12 @@ public enum AppleModels {
     }
 
     /// language_unsupported when the engine doesn't list the language; reads only.
-    public static func validate(_ engine: Engine, language: String) async throws { _ = try await locale(engine, language) }
+    public static func validate(_ apple: AppleEngine, language: String) async throws { _ = try await locale(apple.engine, language) }
 
     /// present when the speech assets for `language` are installed. Reads only. A language the engine
     /// doesn't support throws language_unsupported.
-    public static func check(_ engine: Engine, language: String) async throws -> ModelState {
+    public static func check(_ apple: AppleEngine, language: String) async throws -> ModelState {
+        let engine = apple.engine
         let locale = try await locale(engine, language)
         // installedLocales is system-wide; AssetInventory.status says "supported" for assets
         // that are installed but not yet reserved by this process.
@@ -47,7 +48,8 @@ public enum AppleModels {
     }
 
     /// Installs the speech assets for `language` through AssetInventory (system-managed); nothing if installed.
-    public static func download(_ engine: Engine, language: String, progress: DownloadProgressHandler? = nil) async throws {
+    public static func download(_ apple: AppleEngine, language: String, progress: DownloadProgressHandler? = nil) async throws {
+        let engine = apple.engine
         let locale = try await locale(engine, language)
         do {
             guard let request = try await AssetInventory.assetInstallationRequest(supporting: [module(engine, locale: locale)]) else { return }
@@ -74,37 +76,37 @@ struct AudioConversionError: Error, LocalizedError {
 }
 
 /// Apple's SpeechTranscriber or DictationTranscriber, one language per call (the analyzer is set up per call).
-public actor AppleRecognizer: Recognizer {
+public actor AppleRecognizer: RecognizerEngine {
     public nonisolated let engine: Engine
-    public nonisolated let queue = CallQueue()
+    private let apple: AppleEngine
+    package nonisolated let queue = CallQueue()
     private let words: [String]
     /// What a language tag resolved to once its assets were found installed (a missing asset is looked up again).
     private var resolved: [String: (locale: Locale, format: AVAudioFormat)] = [:]
     private var warmedUp: Set<String> = []
 
-    private init(engine: Engine, words: [String]) {
-        self.engine = engine
+    private init(_ apple: AppleEngine, words: [String]) {
+        self.apple = apple
+        self.engine = apple.engine
         self.words = words
     }
 
     /// The system frameworks are always there; the per-language assets are checked at each transcription,
     /// and the warm-up (it needs a language) happens on the first call for each language.
     /// `words` (contextual strings) work for apple_dictation only; apple_speech refuses them.
-    public static func load(_ engine: Engine, words: [String] = []) throws -> AppleRecognizer {
-        guard engine == .appleSpeech || engine == .appleDictation else {
-            throw VerbatimError.loadFailed(engine: engine, detail: "not an Apple engine; use apple-speech or apple-dictation")
-        }
-        if engine == .appleSpeech, !words.isEmpty {
+    public static func load(_ apple: AppleEngine, words: [String] = []) throws -> AppleRecognizer {
+        let engine = apple.engine
+        if apple == .speech, !words.isEmpty {
             throw VerbatimError.wordsUnsupported("apple-speech takes no word list (its model ignores contextual strings); use apple-dictation, whisper or parakeet")
         }
-        return AppleRecognizer(engine: engine, words: words)
+        return AppleRecognizer(apple, words: words)
     }
 
     /// Locale and audio format for a tag, in the order of the spec: language_unsupported, then model_missing.
     private func resolve(_ language: String) async throws -> (locale: Locale, format: AVAudioFormat) {
         if let known = resolved[language] { return known }
         let locale = try await AppleModels.locale(engine, language)
-        guard try await AppleModels.check(engine, language: language) == .present else {
+        guard try await AppleModels.check(apple, language: language) == .present else {
             throw VerbatimError.modelMissing(engine: engine, detail: "speech assets for \(locale.identifier(.bcp47))", language: language)
         }
         let module = AppleModels.module(engine, locale: locale)
@@ -115,7 +117,16 @@ public actor AppleRecognizer: Recognizer {
         return (locale, format)
     }
 
-    public func recognize(samples: [Float], language: String) async throws -> [Word] {
+    public func transcribe(samples: [Float], language: String) async throws -> Transcript {
+        try await runSamples(samples, language: language)
+    }
+
+    public func transcribe(file: URL, ranges: [AskedRange], language: String) async throws -> [Transcript] {
+        try await runFile(file, ranges: ranges, language: language)
+    }
+
+    // Package-internal: the public surface is `transcribe`, which adds ranges, times, order and error mapping.
+    package func recognize(samples: [Float], language: String) async throws -> [Word] {
         let (locale, format) = try await resolve(language)
         if warmedUp.insert(locale.identifier(.bcp47)).inserted {
             do { _ = try await run(samples: Defaults.warmUpSamples, locale: locale, format: format) } catch {
@@ -138,12 +149,7 @@ public actor AppleRecognizer: Recognizer {
         }
         let converter = try Self.converter(to: format)
 
-        let collector: Task<[Word], Error>
-        if let module = module as? SpeechTranscriber {
-            collector = Task { try await Self.collect(module.results) { $0.text } }
-        } else if let module = module as? DictationTranscriber {
-            collector = Task { try await Self.collect(module.results) { $0.text } }
-        } else {
+        guard let collector = Self.collector(of: module) else {
             throw VerbatimError.loadFailed(engine: engine, detail: "the analyzer module is neither SpeechTranscriber nor DictationTranscriber")
         }
         // Whatever ends the call, the analyzer and the collector end with it.
@@ -173,10 +179,24 @@ public actor AppleRecognizer: Recognizer {
 
     static let pieceSamples = 30 * Defaults.sampleRate
 
-    private static func collect<R: Sendable>(_ results: some AsyncSequence<R, any Error>, text: (R) -> AttributedString) async throws -> [Word] {
-        var out: [Word] = []
-        for try await r in results { out += words(in: text(r)) }
-        return out
+    /// Collects the words of a module's results as they arrive; nil for a module of another kind. The two
+    /// transcribers have distinct result types, so each gets its own loop.
+    private static func collector(of module: any SpeechModule) -> Task<[Word], Error>? {
+        if let module = module as? SpeechTranscriber {
+            return Task {
+                var out: [Word] = []
+                for try await r in module.results { out += words(in: r.text) }
+                return out
+            }
+        }
+        if let module = module as? DictationTranscriber {
+            return Task {
+                var out: [Word] = []
+                for try await r in module.results { out += words(in: r.text) }
+                return out
+            }
+        }
+        return nil
     }
 
     /// One word per run with a time range; a run holding several words shares its span between them.

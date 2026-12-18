@@ -71,9 +71,9 @@ public enum ParakeetModels {
 }
 
 /// Parakeet TDT v3 through FluidAudio, loaded once.
-public actor ParakeetRecognizer: Recognizer {
+public actor ParakeetRecognizer: RecognizerEngine {
     public nonisolated let engine = Engine.parakeet
-    public nonisolated let queue = CallQueue()
+    package nonisolated let queue = CallQueue()
 
     private let manager: AsrManager
     private let boost: VocabularyBoostingSession?
@@ -151,7 +151,16 @@ public actor ParakeetRecognizer: Recognizer {
         return language
     }
 
-    public func recognize(samples: [Float], language: String) async throws -> [Word] {
+    public func transcribe(samples: [Float], language: String) async throws -> Transcript {
+        try await runSamples(samples, language: language)
+    }
+
+    public func transcribe(file: URL, ranges: [AskedRange], language: String) async throws -> [Transcript] {
+        try await runFile(file, ranges: ranges, language: language)
+    }
+
+    // Package-internal: the public surface is `transcribe`, which adds ranges, times, order and error mapping.
+    package func recognize(samples: [Float], language: String) async throws -> [Word] {
         let lang = try Self.validate(language: language)
         guard !samples.isEmpty else { return [] }
         // FluidAudio throws below its minimum length; silence is added, words after the real end are dropped by the caller.
@@ -165,7 +174,7 @@ public actor ParakeetRecognizer: Recognizer {
         }
     }
 
-    public func recognizeWholeFile(_ url: URL, language: String) async throws -> [Word]? {
+    package func recognizeWholeFile(_ url: URL, language: String) async throws -> [Word]? {
         let lang = try Self.validate(language: language)
         // FluidAudio's own file path (disk-backed chunking for long files, the one its CLI takes); boosting
         // then reads the audio back one segment at a time.
@@ -191,8 +200,9 @@ public actor ParakeetRecognizer: Recognizer {
             let part = Array(timings[range])
             let words = mergeTokens(Array(tokens[range]))
             // the segment's audio with a little room, and its tokens on the segment's own clock
-            let from = max(part.first!.startTime - 0.5, 0)
-            let to = part.last!.endTime + 0.5
+            guard let first = part.first, let last = part.last else { continue }
+            let from = max(first.startTime - 0.5, 0)
+            let to = last.endTime + 0.5
             guard let samples = audio(TimeRange(from: from, to: to)), !samples.isEmpty else { out += words; continue }
             let local = part.map { TokenTiming(token: $0.token, tokenId: $0.tokenId, startTime: $0.startTime - from, endTime: $0.endTime - from, confidence: $0.confidence) }
             let text = words.map(\.text).joined(separator: " ")

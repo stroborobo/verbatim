@@ -8,6 +8,23 @@ public enum Engine: String, CaseIterable, Sendable {
     case appleDictation = "apple-dictation"
 }
 
+/// The two engines of Apple's Speech framework: what `VerbatimApple` takes, so a non-Apple engine can't be passed.
+public enum AppleEngine: CaseIterable, Sendable {
+    case speech
+    case dictation
+
+    public var engine: Engine { self == .speech ? .appleSpeech : .appleDictation }
+
+    /// nil for an engine that isn't Apple's.
+    public init?(_ engine: Engine) {
+        switch engine {
+        case .appleSpeech: self = .speech
+        case .appleDictation: self = .dictation
+        case .parakeet, .whisper: return nil
+        }
+    }
+}
+
 /// What the times of a transcript count from. A file's times always count from
 /// the file's start, also for a range; a buffer's from its first sample.
 public enum Origin: String, Sendable {
@@ -93,13 +110,13 @@ public enum Defaults {
     /// Buffers: mono 32-bit float at this rate.
     public static let sampleRate = 16000
     /// Silence decoded at load.
-    public static let warmUpSeconds = 1.0
+    package static let warmUpSeconds = 1.0
     /// The warm-up's silence.
-    public static var warmUpSamples: [Float] { [Float](repeating: 0, count: Int(warmUpSeconds * Double(sampleRate))) }
+    package static var warmUpSamples: [Float] { [Float](repeating: 0, count: Int(warmUpSeconds * Double(sampleRate))) }
 }
 
 /// "de-DE" -> "de": the language part of a BCP 47 tag, lower case.
-public func primaryLanguage(_ tag: String) -> String {
+package func primaryLanguage(_ tag: String) -> String {
     tag.split(separator: "-").first.map { String($0).lowercased() } ?? tag.lowercased()
 }
 

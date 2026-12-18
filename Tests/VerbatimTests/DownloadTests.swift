@@ -43,8 +43,8 @@ import VerbatimWhisper
         let reports = Reports()
         try await ParakeetModels.download { reports.add($0) }
         try await WhisperModels.download { reports.add($0) }
-        try await AppleModels.download(.appleSpeech, language: "de-DE") { reports.add($0) }
-        try await AppleModels.download(.appleDictation, language: "de-DE") { reports.add($0) }
+        try await AppleModels.download(.speech, language: "de-DE") { reports.add($0) }
+        try await AppleModels.download(.dictation, language: "de-DE") { reports.add($0) }
         #expect(clock.now - start < .seconds(10))
         #expect(caches.map(snapshot) == before)
         #expect(reports.count == 0, "something was downloaded: \(reports.count) progress reports")
@@ -52,7 +52,7 @@ import VerbatimWhisper
 
     @Test func appleDownloadOfAnUnsupportedLanguageIsLanguageUnsupported() async {
         do {
-            try await AppleModels.download(.appleSpeech, language: "xx-XX")
+            try await AppleModels.download(.speech, language: "xx-XX")
             Issue.record("expected language_unsupported")
         } catch let error as VerbatimError {
             guard case .languageUnsupported = error else { Issue.record("wrong failure \(error)"); return }

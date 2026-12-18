@@ -2,21 +2,28 @@ import Foundation
 import Verbatim
 import WhisperKit
 
-/// Where Whisper's models lie and whether they are all there.
-public enum WhisperModels {
+/// Everything that ties this package to WhisperKit 1.1.1's internals, in one place (read from its source;
+/// a WhisperKit update may move any of it): the model, where it caches files, and the tokenizer it loads for it.
+enum WhisperKitLayout {
+    /// A folder of the Hugging Face repo argmaxinc/whisperkit-coreml.
     static let variant = "openai_whisper-large-v3-v20240930_turbo_632MB"
+    /// The tokenizer WhisperKit detects for that model: the files of openai/whisper-large-v3.
+    static let tokenizerVariant = ModelVariant.largev3
+    static let tokenizerRepo = "openai/whisper-large-v3"
 
     /// WhisperKit's default download base is `~/Documents/huggingface`.
     static var base: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("huggingface", isDirectory: true)
     }
+    static var modelFolder: URL { base.appendingPathComponent("models/argmaxinc/whisperkit-coreml").appendingPathComponent(variant) }
+    static var tokenizerFolder: URL { base.appendingPathComponent("models").appendingPathComponent(tokenizerRepo) }
+}
 
-    static var modelFolder: URL {
-        base.appendingPathComponent("models/argmaxinc/whisperkit-coreml").appendingPathComponent(variant)
-    }
-
-    /// The tokenizer WhisperKit loads for this model (the openai/whisper-large-v3 files), so a load never needs the network.
-    static var tokenizerFolder: URL { base.appendingPathComponent("models/openai/whisper-large-v3") }
+/// Where Whisper's models lie and whether they are all there.
+public enum WhisperModels {
+    static var base: URL { WhisperKitLayout.base }
+    static var modelFolder: URL { WhisperKitLayout.modelFolder }
+    static var tokenizerFolder: URL { WhisperKitLayout.tokenizerFolder }
 
     static func missing() -> [String] {
         let fm = FileManager.default
@@ -46,13 +53,13 @@ extension WhisperModels {
         guard check() == .missing else { return }
         do {
             if !missing().allSatisfy({ $0.hasPrefix("tokenizer/") }) {
-                _ = try await WhisperKit.download(variant: variant, downloadBase: base) { p in
+                _ = try await WhisperKit.download(variant: WhisperKitLayout.variant, downloadBase: base) { p in
                     progress?(DownloadProgress(fraction: p.fractionCompleted, message: "whisper model"))
                 }
             }
             if !missing().isEmpty {
-                // WhisperKit fetches the tokenizer while loading a model that lies on disk
-                _ = try await WhisperKit(WhisperKitConfig(downloadBase: base, modelFolder: modelFolder.path, tokenizerFolder: base, verbose: false, download: false))
+                // the call WhisperKit makes when it loads the model: fetches the tokenizer files, nothing else
+                _ = try await ModelUtilities.loadTokenizer(for: WhisperKitLayout.tokenizerVariant, tokenizerFolder: base)
             }
         } catch {
             throw VerbatimError.from(error) { .downloadFailed("whisper: \($0)") }
@@ -62,17 +69,21 @@ extension WhisperModels {
 }
 
 /// Whisper large-v3-turbo through WhisperKit, loaded once.
-public actor WhisperRecognizer: Recognizer {
+public actor WhisperRecognizer: RecognizerEngine {
     public nonisolated let engine = Engine.whisper
-    public nonisolated let queue = CallQueue()
+    package nonisolated let queue = CallQueue()
 
     /// WhisperKit keeps at most this many prompt tokens (half the context, minus one).
     public static let maxPromptTokens = Constants.maxTokenContext / 2 - 1
 
     private let pipe: WhisperKit
-    private var promptTokens: [Int]?
+    /// The word list as prompt tokens, nil without one.
+    private let prompt: [Int]?
 
-    private init(pipe: WhisperKit) { self.pipe = pipe }
+    private init(pipe: WhisperKit, prompt: [Int]?) {
+        self.pipe = pipe
+        self.prompt = prompt
+    }
 
     /// Loads from the shared cache, never from the network, and warms up on silence.
     /// `words` become the prompt (text that came before), joined by ", "; a list that doesn't fit is refused.
@@ -83,13 +94,12 @@ public actor WhisperRecognizer: Recognizer {
         do {
             // The limit is checked before the model loads (minutes on a first load): the tokenizer comes from
             // the local cache (`check` made sure its files are there, so there is no network call).
-            let prompt = words.isEmpty ? nil : try await promptTokens(for: words)
+            let prompt = words.isEmpty ? nil : try await tokens(for: words)
             let pipe = try await WhisperKit(WhisperKitConfig(
                 downloadBase: WhisperModels.base, modelFolder: WhisperModels.modelFolder.path,
                 tokenizerFolder: WhisperModels.base, verbose: false, download: false))
-            let recognizer = WhisperRecognizer(pipe: pipe)
-            _ = try await recognizer.decode(samples: Defaults.warmUpSamples, language: "de")
-            await recognizer.setPrompt(prompt)
+            let recognizer = WhisperRecognizer(pipe: pipe, prompt: prompt)
+            _ = try await recognizer.decode(samples: Defaults.warmUpSamples, language: "de", usingPrompt: false)
             return recognizer
         } catch {
             throw VerbatimError.from(error) { .loadFailed(engine: .whisper, detail: $0) }
@@ -106,8 +116,8 @@ public actor WhisperRecognizer: Recognizer {
     }
 
     /// The words as prompt tokens; a list that doesn't fit is `words_unsupported`, never cut.
-    static func promptTokens(for words: [String]) async throws -> [Int] {
-        let tokenizer = try await ModelUtilities.loadTokenizer(for: .largev3, tokenizerFolder: WhisperModels.base)
+    static func tokens(for words: [String]) async throws -> [Int] {
+        let tokenizer = try await ModelUtilities.loadTokenizer(for: WhisperKitLayout.tokenizerVariant, tokenizerFolder: WhisperModels.base)
         let begin = tokenizer.specialTokens.specialTokenBegin
         let tokens = tokenizer.encode(text: " " + words.joined(separator: ", ")).filter { $0 < begin }
         guard tokens.count <= maxPromptTokens else {
@@ -116,9 +126,7 @@ public actor WhisperRecognizer: Recognizer {
         return tokens
     }
 
-    private func setPrompt(_ tokens: [Int]?) { promptTokens = tokens }
-
-    private func decode(samples: [Float], language: String) async throws -> [Word] {
+    private func decode(samples: [Float], language: String, usingPrompt: Bool = true) async throws -> [Word] {
         let primary = try Self.validate(language: language)
         guard !samples.isEmpty else { return [] }
         let timed = try await pipe.transcribe(
@@ -128,18 +136,27 @@ public actor WhisperRecognizer: Recognizer {
             let text = w.word.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : Word(text: text, start: Double(w.start), end: Double(w.end), confidence: Double(w.probability))
         }
-        guard let promptTokens else { return words }
+        guard usingPrompt, let prompt else { return words }
         // WhisperKit 1.1.1 computes wrong word times when a prompt is set (the alignment rows don't skip the
         // prompt tokens: every word lands at the end of the window). So the prompt decides the text and the
         // times come from a decode without it; equal words keep their times, a changed run takes its span.
         let prompted = try await pipe.transcribe(
             audioArray: samples,
-            decodeOptions: DecodingOptions(language: primary, detectLanguage: false, skipSpecialTokens: true, wordTimestamps: false, promptTokens: promptTokens))
+            decodeOptions: DecodingOptions(language: primary, detectLanguage: false, skipSpecialTokens: true, wordTimestamps: false, promptTokens: prompt))
         let text = prompted.map(\.text).joined(separator: " ").split(whereSeparator: \.isWhitespace).map(String.init)
         return alignWords(original: words, rescored: text)
     }
 
-    public func recognize(samples: [Float], language: String) async throws -> [Word] {
+    public func transcribe(samples: [Float], language: String) async throws -> Transcript {
+        try await runSamples(samples, language: language)
+    }
+
+    public func transcribe(file: URL, ranges: [AskedRange], language: String) async throws -> [Transcript] {
+        try await runFile(file, ranges: ranges, language: language)
+    }
+
+    // Package-internal: the public surface is `transcribe`, which adds ranges, times, order and error mapping.
+    package func recognize(samples: [Float], language: String) async throws -> [Word] {
         try await decode(samples: samples, language: language)
     }
 }

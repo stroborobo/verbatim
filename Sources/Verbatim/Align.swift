@@ -3,7 +3,7 @@ import Foundation
 /// Puts the words of a rescored text (after vocabulary boosting) back onto the times of the words
 /// the decoder gave: equal words keep their own times; a changed run takes the span of the run it
 /// replaced, its new words sharing that span in order.
-public func alignWords(original: [Word], rescored: [String]) -> [Word] {
+package func alignWords(original: [Word], rescored: [String]) -> [Word] {
     let n = original.count, m = rescored.count
     // Myers' difference of exactly equal words: time and memory grow with the number of changes, not with
     // the product of the lengths (a two-hour file has about 20 000 words)
@@ -43,7 +43,7 @@ public func alignWords(original: [Word], rescored: [String]) -> [Word] {
 }
 
 /// `parts` as words that share the span `from`...`to` in equal steps, in order.
-public func spreadWords(_ parts: [String], from: Double, to: Double, confidence: Double?) -> [Word] {
+package func spreadWords(_ parts: [String], from: Double, to: Double, confidence: Double?) -> [Word] {
     guard !parts.isEmpty else { return [] }
     let step = (to - from) / Double(parts.count)
     return parts.enumerated().map { k, text in

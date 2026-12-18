@@ -50,7 +50,7 @@ import Testing
         #expect(!contains(b), "\(b.words.map(\.text))")
         #expect(b.words.map(\.text).joined(separator: " ").lowercased().contains("hamburg"))
         // WhisperKit's own word times are wrong with a prompt (all at the window's end); ours are not
-        #expect(b.words.first!.start < 2 && b.words.last!.end < 8, "\(b.words.map { ($0.text, $0.start) })")
+        #expect((b.words.first?.start ?? 99) < 2 && (b.words.last?.end ?? 99) < 8, "\(b.words.map { ($0.text, $0.start) })")
         let tooMany = (0..<400).map { "Wort\($0)" }
         // refused before the model loads: a warm load alone takes about 3 s, the tokenizer far less
         let clock = ContinuousClock()
@@ -67,7 +67,7 @@ import Testing
 
     @Test func dictationAddsNoUnsaidTerms() async throws {
         let samples = try said()
-        let boosted = try AppleRecognizer.load(.appleDictation, words: Self.invented)
+        let boosted = try AppleRecognizer.load(.dictation, words: Self.invented)
         let b = try await boosted.transcribe(samples: samples, language: "de-DE")
         #expect(!contains(b) && !b.words.isEmpty, "\(b.words.map(\.text))")
     }

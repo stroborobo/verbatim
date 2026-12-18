@@ -3,12 +3,14 @@ import Testing
 @testable import Verbatim
 
 /// A recognizer whose engine fails with whatever it is told to.
-private actor Failing: Recognizer {
+private actor Failing: RecognizerEngine {
     nonisolated let engine = Engine.parakeet
     nonisolated let queue = CallQueue()
     let error: Error
     init(_ error: Error) { self.error = error }
     func recognize(samples: [Float], language: String) async throws -> [Word] { throw error }
+    func transcribe(samples: [Float], language: String) async throws -> Transcript { try await runSamples(samples, language: language) }
+    func transcribe(file: URL, ranges: [AskedRange], language: String) async throws -> [Transcript] { try await runFile(file, ranges: ranges, language: language) }
 }
 
 @Suite struct FailureTests {

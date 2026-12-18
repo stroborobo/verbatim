@@ -15,7 +15,7 @@ func document(engine: Engine, language: String, audioFile: String, duration: Dou
     }
     let root: [String: Any] = [
         "engine": engine.rawValue, "language": language, "audioFile": audioFile,
-        "durationSeconds": duration, "timesFrom": "file-start", "transcripts": items,
+        "durationSeconds": duration, "timesFrom": Origin.fileStart.rawValue, "transcripts": items,
     ]
     return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
 }

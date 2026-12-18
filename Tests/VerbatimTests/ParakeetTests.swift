@@ -44,7 +44,7 @@ import Testing
         }
         let padded = try TestAudio.silence(seconds: 1) + TestAudio.samples(sentence, name: "sentence") + TestAudio.silence(seconds: 1)
         let t = try await r.transcribe(samples: padded, language: "de")
-        #expect(t.words.first!.start >= 0.3) // the 1 s of silence in front counts: times start at the buffer's first sample
+        #expect((t.words.first?.start ?? 0) >= 0.3) // the 1 s of silence in front counts: times start at the buffer's first sample
     }
 
     /// A call on a loaded recognizer costs a fraction of a load: 20 calls take less than one load alone (about 3 s).

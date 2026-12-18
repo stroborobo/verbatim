@@ -3,7 +3,7 @@ import Foundation
 
 /// Reads any audio file macOS can decode as mono 32-bit float at `Defaults.sampleRate`.
 public enum AudioReader {
-    public static let format = AVAudioFormat(
+    package static let format = AVAudioFormat(
         commonFormat: .pcmFormatFloat32, sampleRate: Double(Defaults.sampleRate), channels: 1, interleaved: false)!
 
     private static func open(_ url: URL) throws -> AVAudioFile {

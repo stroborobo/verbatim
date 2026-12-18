@@ -60,7 +60,7 @@ private actor Log {
         let repeated = ["ja", "ja", "ja", "nein", "ja"].enumerated().map { Word(text: $1, start: Double($0), end: Double($0) + 1) }
         let out = alignWords(original: repeated, rescored: ["ja", "ja", "Neon", "ja"])
         #expect(out.map(\.text) == ["ja", "ja", "Neon", "ja"].prefix(out.count).map { $0 })
-        #expect(out.first!.start == 0 && out.last!.end == 5)
+        #expect(out.first?.start == 0 && out.last?.end == 5)
         // two hours of speech is about 20 000 words: the old table needed 3 GB for it
         let big = (0..<20_000).map { Word(text: "w\($0 % 97)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.25) }
         var changed = big.map(\.text)
@@ -77,10 +77,12 @@ private actor Log {
 /// `normalized` is internal to the protocol extension; this reaches it.
 enum AnyRecognizer {
     static func normalizedForTest(_ words: [Word], within length: Double) -> [Word] { Probe.normalized(words, within: length) }
-    actor Probe: Recognizer {
+    actor Probe: RecognizerEngine {
         nonisolated let engine = Engine.parakeet
         nonisolated let queue = CallQueue()
         func recognize(samples: [Float], language: String) async throws -> [Word] { [] }
+        func transcribe(samples: [Float], language: String) async throws -> Transcript { try await runSamples(samples, language: language) }
+        func transcribe(file: URL, ranges: [AskedRange], language: String) async throws -> [Transcript] { try await runFile(file, ranges: ranges, language: language) }
     }
 }
 

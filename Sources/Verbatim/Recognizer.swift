@@ -1,10 +1,26 @@
 import Foundation
 
-/// A recognizer loaded into memory, ready for many transcriptions. Engines implement
-/// `recognize`; reading, ranges, times and cancellation are shared here.
+/// A recognizer loaded into memory, ready for many transcriptions: what a user of the library sees.
 public protocol Recognizer: Actor {
     nonisolated var engine: Engine { get }
 
+    /// Words of a buffer: mono, 16 kHz, 32-bit float. Times count from the buffer's first sample.
+    func transcribe(samples: [Float], language: String) async throws -> Transcript
+
+    /// One transcript per range, in the order asked, or one for the whole file when `ranges` is empty.
+    /// All ranges are checked before any is recognised. Times count from the file's start.
+    func transcribe(file: URL, ranges: [AskedRange], language: String) async throws -> [Transcript]
+}
+
+extension Recognizer {
+    public func transcribe(file: URL, language: String) async throws -> [Transcript] {
+        try await transcribe(file: file, ranges: [], language: language)
+    }
+}
+
+/// What an engine implements; reading, ranges, times, call order and cancellation are shared in the
+/// extension below. Package-internal: the engines' public types forward `transcribe` to `runSamples` and `runFile`.
+package protocol RecognizerEngine: Recognizer {
     /// One call at a time runs on a recognizer: its engine keeps state while it decodes.
     nonisolated var queue: CallQueue { get }
 
@@ -16,11 +32,10 @@ public protocol Recognizer: Actor {
     func recognizeWholeFile(_ url: URL, language: String) async throws -> [Word]?
 }
 
-extension Recognizer {
-    public func recognizeWholeFile(_ url: URL, language: String) async throws -> [Word]? { nil }
+extension RecognizerEngine {
+    package func recognizeWholeFile(_ url: URL, language: String) async throws -> [Word]? { nil }
 
-    /// Words of a buffer: mono, 16 kHz, 32-bit float. Times count from the buffer's first sample.
-    public func transcribe(samples: [Float], language: String) async throws -> Transcript {
+    package func runSamples(_ samples: [Float], language: String) async throws -> Transcript {
         let engine = self.engine
         let words = try await guarded { try await self.recognize(samples: samples, language: language) }
         let length = Double(samples.count) / Double(Defaults.sampleRate)
@@ -28,9 +43,7 @@ extension Recognizer {
                           words: Self.normalized(words, within: length))
     }
 
-    /// One transcript per range, in the order asked, or one for the whole file when `ranges` is empty.
-    /// All ranges are checked before any is recognised. Times count from the file's start.
-    public func transcribe(file: URL, ranges: [AskedRange] = [], language: String) async throws -> [Transcript] {
+    package func runFile(_ file: URL, ranges: [AskedRange], language: String) async throws -> [Transcript] {
         let duration = try await readDuration(file)
         let resolved = try resolveAll(ranges, duration: duration)
         let engine = self.engine
@@ -61,7 +74,7 @@ extension Recognizer {
 
     /// Runs `body` as the recognizer's only running call. Cancellation (of the task or of the engine) is
     /// `cancelled`, whichever layer noticed it; an error of the engine itself is `recognition_failed`.
-    func guarded<T: Sendable>(_ body: @Sendable () async throws -> T) async throws -> T {
+    package func guarded<T: Sendable>(_ body: @Sendable () async throws -> T) async throws -> T {
         let engine = self.engine
         do {
             return try await queue.run {
@@ -74,7 +87,7 @@ extension Recognizer {
     }
 
     /// Ascending, from 0, never past `length` (a word starting after the audio ended is dropped), end >= start.
-    static func normalized(_ words: [Word], within length: Double) -> [Word] {
+    package static func normalized(_ words: [Word], within length: Double) -> [Word] {
         words.filter { $0.start < length }
             .sorted { $0.start < $1.start }
             .map { word in
@@ -87,5 +100,5 @@ extension Recognizer {
 }
 
 // Off the recognizer's actor: decoding a long file takes seconds and shouldn't block it.
-func readSamples(_ url: URL, range: TimeRange?) async throws -> [Float] { try AudioReader.read(url, range: range) }
-func readDuration(_ url: URL) async throws -> Double { try AudioReader.duration(of: url) }
+package func readSamples(_ url: URL, range: TimeRange?) async throws -> [Float] { try AudioReader.read(url, range: range) }
+package func readDuration(_ url: URL) async throws -> Double { try AudioReader.duration(of: url) }

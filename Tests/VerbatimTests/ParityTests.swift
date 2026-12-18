@@ -35,14 +35,15 @@ import Testing
         try p.run()
         p.waitUntilExit()
         #expect(p.terminationStatus == 0)
-        let theirs = try JSONSerialization.jsonObject(with: Data(contentsOf: json)) as! [String: Any]
-        let reference = theirs["wordTimings"] as! [[String: Any]]
+        let theirs = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: json)) as? [String: Any])
+        let reference = try #require(theirs["wordTimings"] as? [[String: Any]])
 
         let r = try await ParakeetRecognizer.load()
         let ours = try await r.transcribe(file: wav, language: "de")[0].words
         #expect(ours.count == reference.count, "\(ours.count) words, FluidAudio's CLI gives \(reference.count)")
-        #expect(ours.map(\.text) == reference.map { $0["word"] as! String })
-        let worst = zip(ours, reference).map { max(abs($0.start - ($1["startTime"] as! Double)), abs($0.end - ($1["endTime"] as! Double))) }.max() ?? 0
+        #expect(ours.map(\.text) == reference.map { $0["word"] as? String ?? "" })
+        // a missing field counts as an infinite difference
+        let worst = zip(ours, reference).map { max(abs($0.start - ($1["startTime"] as? Double ?? .infinity)), abs($0.end - ($1["endTime"] as? Double ?? .infinity))) }.max() ?? 0
         #expect(worst <= 0.010, "largest time difference \(worst) s")
     }
 }

@@ -4,13 +4,13 @@ import Testing
 @testable import VerbatimApple
 
 @Suite(.serialized) struct AppleTests {
-    @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
-    func assetsArePresent(engine: Engine) async throws {
-        try requireModel(engine, try await AppleModels.check(engine, language: "de-DE"))
+    @Test(arguments: [AppleEngine.speech, AppleEngine.dictation])
+    func assetsArePresent(engine: AppleEngine) async throws {
+        try requireModel(engine.engine, try await AppleModels.check(engine, language: "de-DE"))
     }
 
-    @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
-    func fileRangeAndBuffers(engine: Engine) async throws {
+    @Test(arguments: [AppleEngine.speech, AppleEngine.dictation])
+    func fileRangeAndBuffers(engine: AppleEngine) async throws {
         let url = try TestAudio.speech(sentence, name: "sentence")
         let r = try AppleRecognizer.load(engine)
         let whole = try await r.transcribe(file: url, language: "de-DE")
@@ -31,8 +31,8 @@ import Testing
         #expect(again.origin == .bufferStart && !again.words.isEmpty)
     }
 
-    @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
-    func aLongBufferLosesNoWords(engine: Engine) async throws {
+    @Test(arguments: [AppleEngine.speech, AppleEngine.dictation])
+    func aLongBufferLosesNoWords(engine: AppleEngine) async throws {
         // 8 x 16 words, longer than the 30 s pieces the analyzer is fed in: a single huge buffer gave about a tenth
         let one = try TestAudio.samples(sentence, name: "sentence")
         let long = Array([[Float]](repeating: one + TestAudio.silence(seconds: 1), count: 14).joined())
@@ -43,7 +43,7 @@ import Testing
 
     @Test func speechTranscriberRefusesWordLists() {
         do {
-            _ = try AppleRecognizer.load(.appleSpeech, words: ["x"])
+            _ = try AppleRecognizer.load(.speech, words: ["x"])
             Issue.record("expected words_unsupported")
         } catch let error as VerbatimError {
             guard case .wordsUnsupported = error else { Issue.record("wrong failure \(error)"); return }
@@ -51,8 +51,8 @@ import Testing
     }
 
     /// language_unsupported comes before model_missing: the assets of a locale the engine doesn't list can't be downloaded.
-    @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
-    func unsupportedLanguageIsLanguageUnsupported(engine: Engine) async throws {
+    @Test(arguments: [AppleEngine.speech, AppleEngine.dictation])
+    func unsupportedLanguageIsLanguageUnsupported(engine: AppleEngine) async throws {
         let r = try AppleRecognizer.load(engine)
         do {
             _ = try await r.transcribe(samples: TestAudio.silence(seconds: 1), language: "xx-XX")

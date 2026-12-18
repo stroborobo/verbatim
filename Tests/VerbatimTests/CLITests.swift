@@ -56,19 +56,20 @@ let schema: [String: Any] = {
         #expect(r.status == 0, "\(r.err)")
         let json = try JSONSerialization.jsonObject(with: Data(r.out.utf8))
         #expect(JSONSchema.validate(json, against: schema).isEmpty, "\(JSONSchema.validate(json, against: schema))")
-        let doc = json as! [String: Any]
+        let doc = try #require(json as? [String: Any])
         #expect(doc["engine"] as? String == engine && doc["language"] as? String == "de")
-        let transcripts = doc["transcripts"] as! [[String: Any]]
+        let transcripts = try #require(doc["transcripts"] as? [[String: Any]])
         #expect(transcripts.count == 3)
-        #expect((transcripts[0]["range"] as! [String: Double]) == ["from": 2, "to": 4.5])
+        #expect(transcripts[0]["range"] as? [String: Double] == ["from": 2, "to": 4.5])
     }
 
     @Test func wholeFileHasNullRange() throws {
         let url = try TestAudio.speech(sentence, name: "sentence")
         let r = try verbatim([url.path, "--engine", "parakeet"])
-        let doc = try JSONSerialization.jsonObject(with: Data(r.out.utf8)) as! [String: Any]
+        let doc = try #require(JSONSerialization.jsonObject(with: Data(r.out.utf8)) as? [String: Any])
         #expect(JSONSchema.validate(doc, against: schema).isEmpty)
-        #expect((doc["transcripts"] as! [[String: Any]])[0]["range"] is NSNull)
+        let transcripts = try #require(doc["transcripts"] as? [[String: Any]])
+        #expect(transcripts.first?["range"] is NSNull)
     }
 
     @Test func wordListFile() throws {

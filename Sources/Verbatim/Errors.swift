@@ -43,7 +43,7 @@ func rangeFailure(_ index: Int, _ asked: AskedRange, _ duration: Double, _ probl
 }
 
 /// `valid` and `resolve` of the spec in one: the range actually used, or range_invalid.
-public func resolve(_ asked: AskedRange, duration: Double, index: Int = 0) throws -> TimeRange {
+package func resolve(_ asked: AskedRange, duration: Double, index: Int = 0) throws -> TimeRange {
     guard asked.from.isFinite, asked.from >= 0, asked.from < duration else {
         throw rangeFailure(index, asked, duration, "starts outside the file")
     }
@@ -61,13 +61,13 @@ public func resolve(_ asked: AskedRange, duration: Double, index: Int = 0) throw
 }
 
 /// All ranges are checked before any is recognised: the first invalid one refuses the call.
-public func resolveAll(_ ranges: [AskedRange], duration: Double) throws -> [TimeRange] {
+package func resolveAll(_ ranges: [AskedRange], duration: Double) throws -> [TimeRange] {
     try ranges.enumerated().map { try resolve($1, duration: duration, index: $0) }
 }
 
 /// What an engine's error says, with its domain and code where it is an NSError: the message alone
 /// ("The operation couldn't be completed") often says nothing.
-public func engineMessage(_ error: Error) -> String {
+package func engineMessage(_ error: Error) -> String {
     let ns = error as NSError
     let text = error.localizedDescription
     return ns.domain == NSCocoaErrorDomain && ns.code == 0 ? text : "\(text) [\(ns.domain) \(ns.code)]"
@@ -77,7 +77,7 @@ extension VerbatimError {
     /// One mapping for every call that can fail inside an engine: cancellation (of the task or of the
     /// engine) is `cancelled`, a failure already typed stays, anything else becomes what `wrap` makes of
     /// the engine's message.
-    public static func from(_ error: Error, wrap: (String) -> VerbatimError) -> VerbatimError {
+    package static func from(_ error: Error, wrap: (String) -> VerbatimError) -> VerbatimError {
         if error is CancellationError || Task.isCancelled { return .cancelled }
         if let typed = error as? VerbatimError { return typed }
         return wrap(engineMessage(error))

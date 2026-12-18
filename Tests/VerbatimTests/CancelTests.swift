@@ -37,7 +37,7 @@ import Testing
         let one = try TestAudio.samples(sentence, name: "sentence")
         let url = try TestAudio.write(Array([[Float]](repeating: one, count: 12).joined()), name: "long-cancel.wav")
         let language = engine == .whisper ? "de" : "de-DE"
-        let r: any Recognizer = engine == .whisper ? try await WhisperRecognizer.load() : try AppleRecognizer.load(engine)
+        let r: any Recognizer = engine == .whisper ? try await WhisperRecognizer.load() : try AppleRecognizer.load(try #require(AppleEngine(engine)))
         let many = (0..<100).map { AskedRange(from: Double($0 % 60), end: .atMost(Double($0 % 60) + 5)) }
 
         let doomed = Task { try await r.transcribe(file: url, ranges: many, language: language) }
