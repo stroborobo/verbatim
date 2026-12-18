@@ -15,20 +15,28 @@ public enum AppleModels {
         }
     }
 
-    /// The engine's own list decides: a language it doesn't list is language_unsupported.
-    static func requireSupported(_ engine: Engine, _ locale: Locale) async throws {
+    /// The locale for a language tag: the engine's own list decides, never a list of ours. A tag without
+    /// a region ("de") takes the engine's locale for that language: the system's region first, then the
+    /// language's own country (de-DE), then the first by name. A language the engine doesn't list is
+    /// language_unsupported.
+    static func locale(_ engine: Engine, _ language: String) async throws -> Locale {
         let supported = engine == .appleDictation ? await DictationTranscriber.supportedLocales : await SpeechTranscriber.supportedLocales
-        guard supported.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) else {
-            let names = supported.map { $0.identifier(.bcp47) }.sorted().joined(separator: ", ")
-            throw VerbatimError.languageUnsupported("\(engine.rawValue) does not support \"\(locale.identifier(.bcp47))\" (it supports: \(names))")
+        let asked = Locale(identifier: language)
+        if let exact = supported.first(where: { $0.identifier(.bcp47) == asked.identifier(.bcp47) }) { return exact }
+        if asked.region == nil, let code = asked.language.languageCode {
+            let same = supported.filter { $0.language.languageCode == code }.sorted { $0.identifier(.bcp47) < $1.identifier(.bcp47) }
+            if let system = Locale.current.region, let hit = same.first(where: { $0.region == system }) { return hit }
+            if let own = same.first(where: { $0.region?.identifier.lowercased() == code.identifier.lowercased() }) { return own }
+            if let first = same.first { return first }
         }
+        let names = supported.map { $0.identifier(.bcp47) }.sorted().joined(separator: ", ")
+        throw VerbatimError.languageUnsupported("\(engine.rawValue) does not support \"\(language)\" (it supports: \(names))")
     }
 
     /// present when the speech assets for `language` are installed. Reads only. A language the engine
     /// doesn't support throws language_unsupported.
     public static func check(_ engine: Engine, language: String) async throws -> ModelState {
-        let locale = Locale(identifier: language)
-        try await requireSupported(engine, locale)
+        let locale = try await locale(engine, language)
         // installedLocales is system-wide; AssetInventory.status says "supported" for assets
         // that are installed but not yet reserved by this process.
         let installed = engine == .appleDictation ? await DictationTranscriber.installedLocales : await SpeechTranscriber.installedLocales
@@ -37,8 +45,7 @@ public enum AppleModels {
 
     /// Installs the speech assets for `language` through AssetInventory (system-managed); nothing if installed.
     public static func download(_ engine: Engine, language: String, progress: DownloadProgressHandler? = nil) async throws {
-        let locale = Locale(identifier: language)
-        try await requireSupported(engine, locale)
+        let locale = try await locale(engine, language)
         do {
             guard let request = try await AssetInventory.assetInstallationRequest(supporting: [module(engine, locale: locale)]) else { return }
             let fractions = request.progress
@@ -84,10 +91,9 @@ public actor AppleRecognizer: Recognizer {
     }
 
     public func recognize(samples: [Float], language: String) async throws -> [Word] {
-        let locale = Locale(identifier: language)
-        try await AppleModels.requireSupported(engine, locale)
+        let locale = try await AppleModels.locale(engine, language)
         guard try await AppleModels.check(engine, language: language) == .present else {
-            throw VerbatimError.modelMissing(engine: engine, detail: "speech assets for \(language)")
+            throw VerbatimError.modelMissing(engine: engine, detail: "speech assets for \(locale.identifier(.bcp47))")
         }
         if !warmedUp.contains(language) {
             _ = try await run(samples: [Float](repeating: 0, count: Int(Defaults.warmUpSeconds * Double(Defaults.sampleRate))), locale: locale)

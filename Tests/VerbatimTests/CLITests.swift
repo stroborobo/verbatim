@@ -1,0 +1,116 @@
+import Foundation
+import Testing
+@testable import Verbatim
+
+/// Runs the built `verbatim` tool as a person would.
+struct Run { var status: Int32; var out: String; var err: String }
+
+func verbatim(_ arguments: [String]) throws -> Run {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let p = Process()
+    p.executableURL = root.appendingPathComponent(".build/debug/VerbatimCLI")
+    p.arguments = arguments
+    let out = Pipe(), err = Pipe()
+    p.standardOutput = out
+    p.standardError = err
+    try p.run()
+    let o = out.fileHandleForReading.readDataToEndOfFile()
+    let e = err.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return Run(status: p.terminationStatus, out: String(decoding: o, as: UTF8.self), err: String(decoding: e, as: UTF8.self))
+}
+
+let schema: [String: Any] = {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let data = try! Data(contentsOf: root.appendingPathComponent("spec/files/CLI output (Verbatim).schema.json"))
+    return try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+}()
+
+@Suite(.serialized) struct CLITests {
+    @Test(arguments: ["parakeet", "whisper", "apple-speech", "apple-dictation"])
+    func outputValidatesAgainstTheSchema(engine: String) throws {
+        let url = try TestAudio.speech(sentence, name: "sentence")
+        let r = try verbatim([url.path, "--engine", engine, "--range", "2:4.5", "--range", "0:end", "--range", "1:99-or-end"])
+        #expect(r.status == 0, "\(r.err)")
+        let json = try JSONSerialization.jsonObject(with: Data(r.out.utf8))
+        #expect(JSONSchema.validate(json, against: schema).isEmpty, "\(JSONSchema.validate(json, against: schema))")
+        let doc = json as! [String: Any]
+        #expect(doc["engine"] as? String == engine && doc["language"] as? String == "de")
+        let transcripts = doc["transcripts"] as! [[String: Any]]
+        #expect(transcripts.count == 3)
+        #expect((transcripts[0]["range"] as! [String: Double]) == ["from": 2, "to": 4.5])
+    }
+
+    @Test func wholeFileHasNullRange() throws {
+        let url = try TestAudio.speech(sentence, name: "sentence")
+        let r = try verbatim([url.path, "--engine", "parakeet"])
+        let doc = try JSONSerialization.jsonObject(with: Data(r.out.utf8)) as! [String: Any]
+        #expect(JSONSchema.validate(doc, against: schema).isEmpty)
+        #expect((doc["transcripts"] as! [[String: Any]])[0]["range"] is NSNull)
+    }
+
+    @Test func wordListFile() throws {
+        let url = try TestAudio.speech(sentence, name: "sentence")
+        let words = TestAudio.directory.appendingPathComponent("words.txt")
+        try "Zorblaxon\n\nQuindelfratz\n".write(to: words, atomically: true, encoding: .utf8)
+        for engine in ["parakeet", "whisper", "apple-dictation"] {
+            let r = try verbatim([url.path, "--engine", engine, "--words", words.path])
+            #expect(r.status == 0 && !r.out.lowercased().contains("zorblaxon"), "\(engine): \(r.err)")
+        }
+        let refused = try verbatim([url.path, "--engine", "apple-speech", "--words", words.path])
+        #expect(refused.status == 4 && refused.out.isEmpty && refused.err.hasPrefix("verbatim: "))
+    }
+
+    @Test func exitCodesAndNoHalfOutput() throws {
+        let url = try TestAudio.speech(sentence, name: "sentence")
+        let cases: [([String], Int32)] = [
+            ([url.path, "--engine", "parakeet", "--range", "0:9999"], 2),     // range_invalid
+            ([url.path, "--engine", "parakeet", "--range", "x"], 2),
+            ([url.path, "--engine", "parakeet", "--bogus"], 2),
+            ([url.path], 2),
+            ([url.path, "--engine", "parakete"], 2),
+            (["/nonexistent.wav", "--engine", "parakeet"], 5),
+            ([url.path, "--engine", "parakeet", "--language", "xx"], 4),
+            ([url.path, "--engine", "apple-speech", "--language", "xx-XX"], 4),
+        ]
+        for (arguments, code) in cases {
+            let r = try verbatim(arguments)
+            #expect(r.status == code, "\(arguments): got \(r.status): \(r.err)")
+            #expect(r.out.isEmpty, "\(arguments) wrote to stdout")
+            #expect(r.err.hasPrefix("verbatim: ") && r.err.split(separator: "\n").count == 1, "\(arguments): \(r.err)")
+        }
+        #expect(try verbatim([url.path, "--engine", "parakete"]).err.contains("did you mean `parakeet`"))
+        #expect(try verbatim([url.path, "--engine", "whisper", "--langauge", "de"]).err.contains("did you mean `--language`"))
+    }
+
+    @Test func modelsListsOneLinePerEngineAndNeverDownloads() throws {
+        let r = try verbatim(["models"])
+        #expect(r.status == 0)
+        let lines = r.out.split(separator: "\n").map(String.init)
+        #expect(lines.count == 4)
+        for (line, engine) in zip(lines, Engine.allCases) { #expect(line == "\(engine.rawValue)\tpresent", "\(line)") }
+        #expect(try verbatim(["models", "--engine", "whisper"]).out == "whisper\tpresent\n")
+        #expect(try verbatim(["models", "--engine", "apple-dictation", "--language", "de-DE"]).out == "apple-dictation\tpresent\n")
+    }
+
+    @Test func downloadOfPresentModelsSucceedsQuickly() throws {
+        for engine in ["parakeet", "whisper", "apple-speech", "apple-dictation"] {
+            let r = try verbatim(["download", "--engine", engine])
+            #expect(r.status == 0, "\(engine): \(r.err)")
+        }
+        #expect(try verbatim(["download"]).status == 2)
+    }
+
+    @Test func infoPlistIsEmbedded() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/otool")
+        p.arguments = ["-s", "__TEXT", "__info_plist", root.appendingPathComponent(".build/debug/VerbatimCLI").path]
+        let out = Pipe()
+        p.standardOutput = out
+        try p.run()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        #expect(text.contains("Contents of (__TEXT,__info_plist) section") && text.split(separator: "\n").count > 3)
+    }
+}

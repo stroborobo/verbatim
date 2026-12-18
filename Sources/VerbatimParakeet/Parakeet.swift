@@ -4,6 +4,10 @@ import Verbatim
 
 /// Where Parakeet's models lie and whether they are all there.
 public enum ParakeetModels {
+    /// FluidAudio mirrors its log lines to stderr; a command line tool whose errors are one line
+    /// ("verbatim: ...") switches that off. The lines still go to the unified log.
+    public static func silenceConsoleLog() { AppLogger.mirrorsToConsole = false }
+
     /// present when the TDT v3 model and the CTC 110m model (for word lists) are on disk. Reads only.
     public static func check() -> ModelState {
         let tdt = AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3)

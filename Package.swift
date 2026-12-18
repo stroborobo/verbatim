@@ -36,7 +36,7 @@ let package = Package(
             ]
         ),
         .testTarget(name: "VerbatimTests", dependencies: [
-            "Verbatim", "VerbatimParakeet", "VerbatimWhisper", "VerbatimApple",
+            "Verbatim", "VerbatimParakeet", "VerbatimWhisper", "VerbatimApple", "VerbatimCLI",
         ]),
     ],
     swiftLanguageModes: [.v5]

@@ -1,2 +1,67 @@
-func main() {}
-main()
+import Foundation
+import Verbatim
+import VerbatimParakeet
+
+/// One term per line; empty lines ignored.
+func readWords(_ path: String) throws -> [String] {
+    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+        throw UsageError(message: "cannot read the word list `\(path)`; give a text file with one term per line")
+    }
+    return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+}
+
+final class Last: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = -1
+    func changed(to new: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        defer { value = new }
+        return new != value
+    }
+}
+
+func run(_ command: Command) async throws {
+    switch command {
+    case .help:
+        print(usage)
+    case let .models(engine, language):
+        for e in engine.map({ [$0] }) ?? Engine.allCases {
+            print("\(e.rawValue)\t\(try await check(e, language: language).rawValue)")
+        }
+    case let .download(engine, language):
+        let last = Last()
+        try await download(engine, language: language) { p in
+            let percent = Int(p.fraction * 100)
+            guard last.changed(to: percent) else { return }
+            FileHandle.standardError.write(Data("verbatim: \(p.message) \(percent) %\n".utf8))
+        }
+        FileHandle.standardError.write(Data("verbatim: \(engine.rawValue) is ready\n".utf8))
+    case let .transcribe(file, engine, language, ranges, wordsFile):
+        let words = try wordsFile.map(readWords) ?? []
+        let url = URL(fileURLWithPath: file)
+        // unreadable audio and invalid ranges fail before a model is loaded
+        let duration = try AudioReader.duration(of: url)
+        _ = try resolveAll(ranges, duration: duration)
+        let recognizer = try await load(engine, words: words)
+        let transcripts = try await recognizer.transcribe(file: url, ranges: ranges, language: language)
+        // stdout gets the whole document or nothing
+        FileHandle.standardOutput.write(try document(engine: engine, language: language, audioFile: file, duration: duration, transcripts: transcripts))
+        FileHandle.standardOutput.write(Data("\n".utf8))
+    }
+}
+
+func main() async {
+    ParakeetModels.silenceConsoleLog()
+    do {
+        let command = try parse(Array(CommandLine.arguments.dropFirst()))
+        try await run(command)
+    } catch let error as UsageError {
+        fail(error.message, code: 2)
+    } catch let error as VerbatimError {
+        fail(error.description, code: exitCode(for: error))
+    } catch {
+        fail(error.localizedDescription, code: 1)
+    }
+}
+
+await main()
