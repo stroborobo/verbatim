@@ -1,5 +1,5 @@
 -- allium: 3
--- version: 0.1.3
+-- version: 0.1.4
 -- Spec (Verbatim).allium
 
 -- Scope: Verbatim, a Swift package (library and command line tool)
@@ -610,7 +610,10 @@ surface CommandLine {
         -- this spec sets (its `-- version:` line, e.g. 0.1.0).
         -- The help describes what the tool already does and promises
         -- nothing beyond it: no new format, option or behaviour comes
-        -- with it. Help goes to stdout and exits 0.
+        -- with it. Help goes to stdout and exits 0. --help (or -h)
+        -- anywhere in a call prints the help of that call's command
+        -- (transcribe, models or download) and nothing else, whatever
+        -- the other arguments are (Pi review 0.1.3, confirmed).
 
     @guarantee ExitCodes
         -- 0 success; 2 usage error (unknown option, bad value,
