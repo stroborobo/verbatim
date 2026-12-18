@@ -589,7 +589,8 @@ surface CommandLine {
         -- times in seconds from the file's start); errors (one line on
         -- stderr) and the exit codes; that models are never downloaded
         -- unasked and how `models` and `download` handle them; three or
-        -- four example calls. `verbatim --version` prints the version.
+        -- four example calls. `verbatim --version` prints the version
+        -- this spec sets (its `-- version:` line, e.g. 0.1.0).
         -- The help describes what the tool already does and promises
         -- nothing beyond it: no new format, option or behaviour comes
         -- with it. Help goes to stdout and exits 0.
