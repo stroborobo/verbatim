@@ -54,11 +54,8 @@ extension WhisperModels {
                 // WhisperKit fetches the tokenizer while loading a model that lies on disk
                 _ = try await WhisperKit(WhisperKitConfig(downloadBase: base, modelFolder: modelFolder.path, tokenizerFolder: base, verbose: false, download: false))
             }
-        } catch is CancellationError {
-            throw VerbatimError.cancelled
         } catch {
-            if Task.isCancelled { throw VerbatimError.cancelled }
-            throw VerbatimError.downloadFailed("whisper: \(error.localizedDescription)")
+            throw VerbatimError.from(error) { .downloadFailed("whisper: \($0)") }
         }
         guard check() == .present else { throw VerbatimError.downloadFailed("whisper: still incomplete after the download: \(missing().joined(separator: ", "))") }
     }
@@ -67,6 +64,7 @@ extension WhisperModels {
 /// Whisper large-v3-turbo through WhisperKit, loaded once.
 public actor WhisperRecognizer: Recognizer {
     public nonisolated let engine = Engine.whisper
+    public nonisolated let queue = CallQueue()
 
     /// WhisperKit keeps at most this many prompt tokens (half the context, minus one).
     static let maxPromptTokens = Constants.maxTokenContext / 2 - 1
@@ -90,16 +88,21 @@ public actor WhisperRecognizer: Recognizer {
                 downloadBase: WhisperModels.base, modelFolder: WhisperModels.modelFolder.path,
                 tokenizerFolder: WhisperModels.base, verbose: false, download: false))
             let recognizer = WhisperRecognizer(pipe: pipe)
-            _ = try await recognizer.decode(samples: [Float](repeating: 0, count: Int(Defaults.warmUpSeconds * Double(Defaults.sampleRate))), language: "de")
+            _ = try await recognizer.decode(samples: Defaults.warmUpSamples, language: "de")
             await recognizer.setPrompt(prompt)
             return recognizer
-        } catch let error as VerbatimError {
-            throw error
-        } catch is CancellationError {
-            throw VerbatimError.cancelled
         } catch {
-            throw VerbatimError.loadFailed(engine: .whisper, detail: error.localizedDescription)
+            throw VerbatimError.from(error) { .loadFailed(engine: .whisper, detail: $0) }
         }
+    }
+
+    /// The language part of the tag, or language_unsupported; cheap, so a caller can ask before the model loads.
+    public static func validate(language: String) throws -> String {
+        let primary = primaryLanguage(language)
+        guard Constants.languageCodes.contains(primary) else {
+            throw VerbatimError.languageUnsupported("Whisper has no language \"\(language)\" (it knows: \(Constants.languageCodes.sorted().joined(separator: ", ")))")
+        }
+        return primary
     }
 
     /// The words as prompt tokens; a list that doesn't fit is `words_unsupported`, never cut.
@@ -116,10 +119,7 @@ public actor WhisperRecognizer: Recognizer {
     private func setPrompt(_ tokens: [Int]?) { promptTokens = tokens }
 
     private func decode(samples: [Float], language: String) async throws -> [Word] {
-        let primary = language.split(separator: "-").first.map { String($0).lowercased() } ?? language
-        guard Constants.languageCodes.contains(primary) else {
-            throw VerbatimError.languageUnsupported("Whisper has no language \"\(language)\" (it knows: \(Constants.languageCodes.sorted().joined(separator: ", ")))")
-        }
+        let primary = try Self.validate(language: language)
         guard !samples.isEmpty else { return [] }
         let timed = try await pipe.transcribe(
             audioArray: samples,

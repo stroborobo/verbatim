@@ -44,3 +44,12 @@ public func alignWords(original: [Word], rescored: [String]) -> [Word] {
     }
     return out
 }
+
+/// `parts` as words that share the span `from`...`to` in equal steps, in order.
+public func spreadWords(_ parts: [String], from: Double, to: Double, confidence: Double?) -> [Word] {
+    guard !parts.isEmpty else { return [] }
+    let step = (to - from) / Double(parts.count)
+    return parts.enumerated().map { k, text in
+        Word(text: text, start: from + step * Double(k), end: from + step * Double(k + 1), confidence: confidence)
+    }
+}

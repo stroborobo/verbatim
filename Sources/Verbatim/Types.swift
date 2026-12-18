@@ -94,6 +94,13 @@ public enum Defaults {
     public static let sampleRate = 16000
     /// Silence decoded at load.
     public static let warmUpSeconds = 1.0
+    /// The warm-up's silence.
+    public static var warmUpSamples: [Float] { [Float](repeating: 0, count: Int(warmUpSeconds * Double(sampleRate))) }
+}
+
+/// "de-DE" -> "de": the language part of a BCP 47 tag, lower case.
+public func primaryLanguage(_ tag: String) -> String {
+    tag.split(separator: "-").first.map { String($0).lowercased() } ?? tag.lowercased()
 }
 
 /// Progress of a model download: `fraction` in 0...1, `message` a short line for people.

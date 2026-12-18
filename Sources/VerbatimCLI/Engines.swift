@@ -28,3 +28,12 @@ func load(_ engine: Engine, words: [String]) async throws -> any Recognizer {
     case .appleSpeech, .appleDictation: return try AppleRecognizer.load(engine, words: words)
     }
 }
+
+/// language_unsupported before a model is loaded (a Whisper load takes minutes the first time).
+func validate(_ engine: Engine, language: String) async throws {
+    switch engine {
+    case .parakeet: _ = try ParakeetRecognizer.validate(language: language)
+    case .whisper: _ = try WhisperRecognizer.validate(language: language)
+    case .appleSpeech, .appleDictation: try await AppleModels.validate(engine, language: language)
+    }
+}

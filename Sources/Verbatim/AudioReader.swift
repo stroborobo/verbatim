@@ -34,7 +34,10 @@ public enum AudioReader {
         let chunk: AVAudioFrameCount = 1 << 18
         var out: [Float] = []
         out.reserveCapacity(Int(Double(remaining) * Double(Defaults.sampleRate) / rate) + 64)
-        let target = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1 << 16)!
+        // one input and one output buffer for the whole read
+        guard let target = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1 << 16),
+              let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk)
+        else { throw VerbatimError.unreadableAudio("\(url.path): no memory for the read buffers") }
         var readError: Error?
         var finished = false
         while !finished {
@@ -44,10 +47,7 @@ public enum AudioReader {
             status = converter.convert(to: target, error: &convertError) { _, inputStatus in
                 if remaining <= 0 { inputStatus.pointee = .endOfStream; return nil }
                 let want = AVAudioFrameCount(min(AVAudioFramePosition(chunk), remaining))
-                guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: want) else {
-                    inputStatus.pointee = .endOfStream
-                    return nil
-                }
+                let buffer = input
                 do { try file.read(into: buffer, frameCount: want) } catch {
                     readError = error
                     inputStatus.pointee = .endOfStream
@@ -58,12 +58,13 @@ public enum AudioReader {
                 inputStatus.pointee = .haveData
                 return buffer
             }
-            if let readError { throw VerbatimError.unreadableAudio("\(url.path): \(readError.localizedDescription)") }
-            if let convertError { throw VerbatimError.unreadableAudio("\(url.path): \(convertError.localizedDescription)") }
+            if let readError { throw VerbatimError.unreadableAudio("\(url.path): \(engineMessage(readError))") }
+            if let convertError { throw VerbatimError.unreadableAudio("\(url.path): \(engineMessage(convertError))") }
+            if status == .error { throw VerbatimError.unreadableAudio("\(url.path): the audio converter failed without saying why") }
             if target.frameLength > 0 {
                 out.append(contentsOf: UnsafeBufferPointer(start: target.floatChannelData![0], count: Int(target.frameLength)))
             }
-            finished = status == .endOfStream || status == .error || target.frameLength == 0
+            finished = status == .endOfStream || target.frameLength == 0
             try Task.checkCancellation()
         }
         return out

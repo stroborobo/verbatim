@@ -50,6 +50,7 @@ func run(_ command: Command) async throws {
         // unreadable audio and invalid ranges fail before a model is loaded
         let duration = try AudioReader.duration(of: url)
         _ = try resolveAll(ranges, duration: duration)
+        try await validate(engine, language: language)
         let recognizer = try await load(engine, words: words)
         let transcripts = try await recognizer.transcribe(file: url, ranges: ranges, language: language)
         // stdout gets the whole document or nothing

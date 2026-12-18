@@ -33,6 +33,9 @@ public enum AppleModels {
         throw VerbatimError.languageUnsupported("\(engine.rawValue) does not support \"\(language)\" (it supports: \(names))")
     }
 
+    /// language_unsupported when the engine doesn't list the language; reads only.
+    public static func validate(_ engine: Engine, language: String) async throws { _ = try await locale(engine, language) }
+
     /// present when the speech assets for `language` are installed. Reads only. A language the engine
     /// doesn't support throws language_unsupported.
     public static func check(_ engine: Engine, language: String) async throws -> ModelState {
@@ -58,18 +61,25 @@ public enum AppleModels {
             defer { watcher.cancel() }
             try await request.downloadAndInstall()
             progress?(DownloadProgress(fraction: 1, message: "\(engine.rawValue) assets for \(language) installed"))
-        } catch is CancellationError {
-            throw VerbatimError.cancelled
         } catch {
-            throw VerbatimError.downloadFailed("\(engine.rawValue) assets for \(language): \(error.localizedDescription)")
+            throw VerbatimError.from(error) { .downloadFailed("\(engine.rawValue) assets for \(language): \($0)") }
         }
     }
+}
+
+/// A failed conversion of samples for the analyzer; the call reports it as recognition_failed.
+struct AudioConversionError: Error, LocalizedError {
+    var message: String
+    var errorDescription: String? { message }
 }
 
 /// Apple's SpeechTranscriber or DictationTranscriber, one language per call (the analyzer is set up per call).
 public actor AppleRecognizer: Recognizer {
     public nonisolated let engine: Engine
+    public nonisolated let queue = CallQueue()
     private let words: [String]
+    /// What a language tag resolved to once its assets were found installed (a missing asset is looked up again).
+    private var resolved: [String: (locale: Locale, format: AVAudioFormat)] = [:]
     private var warmedUp: Set<String> = []
 
     private init(engine: Engine, words: [String]) {
@@ -82,7 +92,7 @@ public actor AppleRecognizer: Recognizer {
     /// `words` (contextual strings) work for apple_dictation only; apple_speech refuses them.
     public static func load(_ engine: Engine, words: [String] = []) throws -> AppleRecognizer {
         guard engine == .appleSpeech || engine == .appleDictation else {
-            throw VerbatimError.modelMissing(engine: engine, detail: "not an Apple engine")
+            throw VerbatimError.loadFailed(engine: engine, detail: "not an Apple engine; use apple-speech or apple-dictation")
         }
         if engine == .appleSpeech, !words.isEmpty {
             throw VerbatimError.wordsUnsupported("apple-speech takes no word list (its model ignores contextual strings); use apple-dictation, whisper or parakeet")
@@ -90,20 +100,35 @@ public actor AppleRecognizer: Recognizer {
         return AppleRecognizer(engine: engine, words: words)
     }
 
-    public func recognize(samples: [Float], language: String) async throws -> [Word] {
+    /// Locale and audio format for a tag, in the order of the spec: language_unsupported, then model_missing.
+    private func resolve(_ language: String) async throws -> (locale: Locale, format: AVAudioFormat) {
+        if let known = resolved[language] { return known }
         let locale = try await AppleModels.locale(engine, language)
         guard try await AppleModels.check(engine, language: language) == .present else {
             throw VerbatimError.modelMissing(engine: engine, detail: "speech assets for \(locale.identifier(.bcp47))", language: language)
         }
-        if !warmedUp.contains(language) {
-            _ = try await run(samples: [Float](repeating: 0, count: Int(Defaults.warmUpSeconds * Double(Defaults.sampleRate))), locale: locale)
-            warmedUp.insert(language)
+        let module = AppleModels.module(engine, locale: locale)
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
+            throw VerbatimError.loadFailed(engine: engine, detail: "the system gives no audio format for \(locale.identifier(.bcp47))")
         }
-        guard !samples.isEmpty else { return [] }
-        return try await run(samples: samples, locale: locale)
+        resolved[language] = (locale, format)
+        return (locale, format)
     }
 
-    private func run(samples: [Float], locale: Locale) async throws -> [Word] {
+    public func recognize(samples: [Float], language: String) async throws -> [Word] {
+        let (locale, format) = try await resolve(language)
+        if warmedUp.insert(locale.identifier(.bcp47)).inserted {
+            do { _ = try await run(samples: Defaults.warmUpSamples, locale: locale, format: format) } catch {
+                warmedUp.remove(locale.identifier(.bcp47))
+                throw error
+            }
+        }
+        guard !samples.isEmpty else { return [] }
+        return try await run(samples: samples, locale: locale, format: format)
+    }
+
+    /// One analyzer per call, so every call starts fresh.
+    private func run(samples: [Float], locale: Locale, format: AVAudioFormat) async throws -> [Word] {
         let module = AppleModels.module(engine, locale: locale)
         let analyzer = SpeechAnalyzer(modules: [module])
         if !words.isEmpty {
@@ -111,39 +136,47 @@ public actor AppleRecognizer: Recognizer {
             context.contextualStrings[.general] = words
             try await analyzer.setContext(context)
         }
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
-            throw VerbatimError.modelMissing(engine: engine, detail: "no audio format for \(locale.identifier(.bcp47))")
-        }
-        // Fed in pieces of 30 s, as a stream would be: one buffer of half an hour makes the analyzer
-        // return only a fraction of the words.
-        let piece = 30 * Defaults.sampleRate
-        let buffers = try stride(from: 0, to: samples.count, by: piece).map {
-            try Self.buffer(Array(samples[$0..<min($0 + piece, samples.count)]), as: format)
-        }
+        let converter = try Self.converter(to: format)
 
         let collector: Task<[Word], Error>
         if let module = module as? SpeechTranscriber {
-            collector = Task { var out: [Word] = []; for try await r in module.results { out += Self.words(in: r.text) }; return out }
+            collector = Task { try await Self.collect(module.results) { $0.text } }
         } else if let module = module as? DictationTranscriber {
-            collector = Task { var out: [Word] = []; for try await r in module.results { out += Self.words(in: r.text) }; return out }
+            collector = Task { try await Self.collect(module.results) { $0.text } }
         } else {
-            throw VerbatimError.modelMissing(engine: engine, detail: "unknown module")
+            throw VerbatimError.loadFailed(engine: engine, detail: "the analyzer module is neither SpeechTranscriber nor DictationTranscriber")
         }
-        do {
-            let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
-            try await analyzer.start(inputSequence: stream)
-            for buffer in buffers { continuation.yield(AnalyzerInput(buffer: buffer)) }
-            continuation.finish()
-            try await analyzer.finalizeAndFinishThroughEndOfInput()
-            return try await collector.value
-        } catch is CancellationError {
+        // Whatever ends the call, the analyzer and the collector end with it.
+        return try await withTaskCancellationHandler {
+            do {
+                let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+                try await analyzer.start(inputSequence: stream)
+                // Fed in pieces of 30 s, as a stream would be: one buffer of half an hour makes the analyzer
+                // return only a fraction of the words. Each piece is converted just before it is fed.
+                for start in stride(from: 0, to: samples.count, by: Self.pieceSamples) {
+                    try Task.checkCancellation()
+                    let piece = samples[start..<min(start + Self.pieceSamples, samples.count)]
+                    continuation.yield(AnalyzerInput(buffer: try Self.buffer(piece, as: format, with: converter)))
+                }
+                continuation.finish()
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+                return try await collector.value
+            } catch {
+                collector.cancel()
+                await analyzer.cancelAndFinishNow()
+                throw error
+            }
+        } onCancel: {
             collector.cancel()
-            await analyzer.cancelAndFinishNow()
-            throw VerbatimError.cancelled
-        } catch {
-            collector.cancel()
-            throw error
         }
+    }
+
+    static let pieceSamples = 30 * Defaults.sampleRate
+
+    private static func collect<R: Sendable>(_ results: some AsyncSequence<R, any Error>, text: (R) -> AttributedString) async throws -> [Word] {
+        var out: [Word] = []
+        for try await r in results { out += words(in: text(r)) }
+        return out
     }
 
     /// One word per run with a time range; a run holding several words shares its span between them.
@@ -152,35 +185,43 @@ public actor AppleRecognizer: Recognizer {
         for run in text.runs {
             guard let range = run.audioTimeRange else { continue }
             let parts = String(text[run.range].characters).split(whereSeparator: \.isWhitespace).map(String.init)
-            guard !parts.isEmpty else { continue }
-            let start = range.start.seconds, end = range.end.seconds
-            let step = (end - start) / Double(parts.count)
-            for (i, part) in parts.enumerated() {
-                out.append(Word(text: part, start: start + step * Double(i), end: start + step * Double(i + 1), confidence: nil))
-            }
+            out += spreadWords(parts, from: range.start.seconds, to: range.end.seconds, confidence: nil)
         }
         return out
     }
 
+    /// nil when the analyzer takes 16 kHz mono float as it is.
+    static func converter(to format: AVAudioFormat) throws -> AVAudioConverter? {
+        let from = AudioReader.format
+        if format.commonFormat == from.commonFormat, format.sampleRate == from.sampleRate, format.channelCount == from.channelCount { return nil }
+        guard let converter = AVAudioConverter(from: from, to: format) else {
+            throw AudioConversionError(message: "cannot convert 16 kHz mono samples to \(format)")
+        }
+        return converter
+    }
+
     /// 16 kHz mono samples into the format the analyzer wants.
-    static func buffer(_ samples: [Float], as format: AVAudioFormat) throws -> AVAudioPCMBuffer {
-        let input = AVAudioPCMBuffer(pcmFormat: AudioReader.format, frameCapacity: AVAudioFrameCount(max(samples.count, 1)))!
+    static func buffer(_ samples: ArraySlice<Float>, as format: AVAudioFormat, with converter: AVAudioConverter?) throws -> AVAudioPCMBuffer {
+        guard let input = AVAudioPCMBuffer(pcmFormat: AudioReader.format, frameCapacity: AVAudioFrameCount(max(samples.count, 1))) else {
+            throw AudioConversionError(message: "no memory for an audio buffer of \(samples.count) samples")
+        }
         input.frameLength = AVAudioFrameCount(samples.count)
         samples.withUnsafeBufferPointer { input.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
-        guard let converter = AVAudioConverter(from: AudioReader.format, to: format) else {
-            throw VerbatimError.unreadableAudio("cannot convert samples to \(format)")
-        }
+        guard let converter else { return input }
         let capacity = AVAudioFrameCount(Double(samples.count) * format.sampleRate / Double(Defaults.sampleRate)) + 64
-        let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity)!
+        guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else {
+            throw AudioConversionError(message: "no memory for an audio buffer of \(capacity) frames")
+        }
         var given = false
         var error: NSError?
-        converter.convert(to: output, error: &error) { _, status in
+        let status = converter.convert(to: output, error: &error) { _, status in
             if given { status.pointee = .noDataNow; return nil }
             given = true
             status.pointee = .haveData
             return input
         }
-        if let error { throw VerbatimError.unreadableAudio(error.localizedDescription) }
+        if let error { throw VerbatimError.recognitionFailed(engine: .appleSpeech, detail: engineMessage(error)) }
+        if status == .error { throw VerbatimError.recognitionFailed(engine: .appleSpeech, detail: "the audio converter failed without saying why") }
         return output
     }
 }

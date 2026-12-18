@@ -5,6 +5,7 @@ import Testing
 /// A recognizer whose engine fails with whatever it is told to.
 private actor Failing: Recognizer {
     nonisolated let engine = Engine.parakeet
+    nonisolated let queue = CallQueue()
     let error: Error
     init(_ error: Error) { self.error = error }
     func recognize(samples: [Float], language: String) async throws -> [Word] { throw error }

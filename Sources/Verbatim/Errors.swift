@@ -64,3 +64,22 @@ public func resolve(_ asked: AskedRange, duration: Double, index: Int = 0) throw
 public func resolveAll(_ ranges: [AskedRange], duration: Double) throws -> [TimeRange] {
     try ranges.enumerated().map { try resolve($1, duration: duration, index: $0) }
 }
+
+/// What an engine's error says, with its domain and code where it is an NSError: the message alone
+/// ("The operation couldn't be completed") often says nothing.
+public func engineMessage(_ error: Error) -> String {
+    let ns = error as NSError
+    let text = error.localizedDescription
+    return ns.domain == NSCocoaErrorDomain && ns.code == 0 ? text : "\(text) [\(ns.domain) \(ns.code)]"
+}
+
+extension VerbatimError {
+    /// One mapping for every call that can fail inside an engine: cancellation (of the task or of the
+    /// engine) is `cancelled`, a failure already typed stays, anything else becomes what `wrap` makes of
+    /// the engine's message.
+    public static func from(_ error: Error, wrap: (String) -> VerbatimError) -> VerbatimError {
+        if error is CancellationError || Task.isCancelled { return .cancelled }
+        if let typed = error as? VerbatimError { return typed }
+        return wrap(engineMessage(error))
+    }
+}
