@@ -10,7 +10,7 @@ Built from spec snapshot `spec/`, source commit `41e3fe2205b950a97bb9e1b543caff5
 
 ## Status
 
-All rules of the spec are implemented and tested (`make test`, 55 tests). Not done by hand: the
+All rules of the spec are implemented and tested (`make test`). Not done by hand: the
 Yardstick's check on a real two-hour recording (stays manual, per the spec).
 
 ## Use
@@ -84,8 +84,13 @@ Whisper's first load compiles its CoreML models once (154 s in a debug build); l
   Parakeet: FluidAudio's `CustomVocabularyContext.loadWithCtcTokens` calls `CtcModels.downloadAndLoad`, which
   downloads what its own load-readiness check finds incomplete (stricter than `CtcModels.modelsExist`, which
   `check` uses). So `ParakeetRecognizer.load` switches `ModelHub.offlineMode` on while it loads: a
-  half-written bundle becomes `load_failed`, never a download. `ModelHub.offlineMode` is process-wide, so a
-  `download` running at the same moment in the same process would be refused.
+  half-written bundle becomes `load_failed`, never a download. `ModelHub.offlineMode` is process-wide, so
+  `ModelAccess` (one actor) lets loads run side by side and downloads run side by side, but never a load and a
+  download at the same time: the later one waits.
+- A Parakeet word list is handed to FluidAudio as `CustomVocabularyTerm`s built in memory (CTC tokenizer from the
+  cache), not as a list file: in a file `Note: x` is an alias line, `#` a comment, a first `{` JSON.
+- One call at a time runs on a recognizer (`CallQueue`): an actor lets a second call in at every `await`, and
+  WhisperKit's pipeline is a non-Sendable class that keeps state while it decodes.
 - The Apple analyzer returns only about a tenth of the words when given half an hour as one buffer;
   Verbatim feeds it in pieces of 30 s.
 - `AssetInventory.status` says `supported` for installed assets outside the process that installed them;
@@ -110,7 +115,7 @@ Decisions on points the spec leaves open (Decision rules); "could adopt" = the s
   FluidAudio finds incomplete) carries the engine's message and the next step (delete the model files and run
   `verbatim download` again). `recognition_failed`: any error FluidAudio, WhisperKit or CoreML throws during
   a transcription, with its message and what to do next. Both exit 1.
-- `verbatim --help`, `models --help`, `download --help` and `--version` (prints 0.1.0, the version of the spec snapshot; the spec names no number) are in `Sources/VerbatimCLI/Help.swift`.
+- `verbatim --help`, `models --help`, `download --help` and `--version` (prints the version of the spec snapshot, 0.1.1; a test compares it with the spec's `-- version:` line) are in `Sources/VerbatimCLI/Help.swift`.
 - `verbatim models` runs every check, then prints; an Apple engine that doesn't list the language prints
   `unsupported`; exit 0.
 - Options: a single dash, `--opt=value` and a repeated `--engine`/`--language`/`--words` are usage errors (exit 2).

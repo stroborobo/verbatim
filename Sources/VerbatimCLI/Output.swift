@@ -21,7 +21,8 @@ func document(engine: Engine, language: String, audioFile: String, duration: Dou
 }
 
 /// Exit codes of the spec: 0 ok, 2 usage / range_invalid, 3 model_missing, 4 words/language unsupported,
-/// 5 unreadable_audio, 6 download_failed, 1 anything else (also cancelled).
+/// 5 unreadable_audio, 6 download_failed, 1 anything else. Ctrl-C never gets here: the tool ends by the signal,
+/// so `cancelled` (a library cancellation) maps to 1 only for completeness.
 func exitCode(for error: VerbatimError) -> Int32 {
     switch error {
     case .rangeInvalid: return 2

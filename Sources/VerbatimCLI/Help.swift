@@ -1,5 +1,5 @@
 /// Version printed by `verbatim --version`.
-let version = "0.1.0"
+let version = "0.1.1"
 
 enum HelpTopic: Equatable { case general, models, download }
 
@@ -15,7 +15,7 @@ func helpText(_ topic: HelpTopic) -> String {
 private let engineLines = """
 engines:
   parakeet         Parakeet TDT v3 (FluidAudio); fast; takes a word list
-  whisper          Whisper large-v3-turbo (WhisperKit); takes a word list (at most 111 prompt tokens)
+  whisper          Whisper large-v3-turbo (WhisperKit); takes a word list (at most \(whisperPromptLimit) prompt tokens)
   apple-speech     Apple SpeechTranscriber; no word list
   apple-dictation  Apple DictationTranscriber; takes a word list
 """
@@ -55,9 +55,9 @@ output: one JSON document on stdout, written when every transcription has finish
   where the engine gives one, confidence). All times are seconds from the start of the file, also for a range.
 
 errors: one line on stderr, `verbatim: ...`, saying what is wrong and what to do; nothing on stdout.
-exit codes: 0 ok; 1 any other failure (also a cancelled download, a model that fails to load or run);
+exit codes: 0 ok; 1 any other failure (a model that fails to load, an engine that fails while recognising);
   2 usage error (unknown option, bad value, invalid range); 3 model missing; 4 word list or language
-  not supported by the engine; 5 audio unreadable; 6 download failed. Ctrl-C ends the tool by the signal.
+  not supported by the engine; 5 audio unreadable; 6 download failed. Ctrl-C ends the tool by the signal (status 130 in a shell), nothing on stdout, also during a download.
 
 models are never downloaded unasked: `verbatim models` lists which are present and `verbatim download`
 fetches them. Run `verbatim models --help` or `verbatim download --help` for the details.

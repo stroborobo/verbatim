@@ -37,3 +37,6 @@ func validate(_ engine: Engine, language: String) async throws {
     case .appleSpeech, .appleDictation: try await AppleModels.validate(engine, language: language)
     }
 }
+
+/// What the help says about Whisper's word list.
+let whisperPromptLimit = WhisperRecognizer.maxPromptTokens

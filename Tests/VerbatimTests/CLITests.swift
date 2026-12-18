@@ -159,7 +159,10 @@ let schema: [String: Any] = {
         }
         #expect(try verbatim(["models", "--help"]).out.contains("never downloads"))
         #expect(try verbatim(["download", "--help"]).out.contains("only command that uses the network"))
-        #expect(try verbatim(["--version"]).out == "0.1.0\n")
+        // the version is the spec's
+        let spec = try String(contentsOf: TestPaths.root.appendingPathComponent("spec/files/Spec (Verbatim).allium"), encoding: .utf8)
+        let line = try #require(spec.split(separator: "\n").first { $0.hasPrefix("-- version: ") })
+        #expect(try verbatim(["--version"]).out == "\(line.dropFirst("-- version: ".count))\n")
     }
 
     /// The help lists exactly the formats this test reads: German speech from `say`, converted by `afconvert`.

@@ -12,7 +12,8 @@ build/verbatim: $(SWIFT_SOURCES)
 	install -d build
 	install -m 755 "$$(swift build --configuration release --show-bin-path)/VerbatimCLI" build/verbatim
 
-# FluidAudio's own command line tool, built from the package's pinned checkout, for the parity test.
+# FluidAudio's own command line tool, built from the package's pinned checkout (.build/checkouts/FluidAudio,
+# which `swift package resolve` fetches; Package.resolved pins it), for the parity test.
 build/fluidaudiocli: Package.resolved
 	swift package resolve
 	swift build --package-path .build/checkouts/FluidAudio --scratch-path build/fluidaudio \

@@ -67,7 +67,7 @@ public actor WhisperRecognizer: Recognizer {
     public nonisolated let queue = CallQueue()
 
     /// WhisperKit keeps at most this many prompt tokens (half the context, minus one).
-    static let maxPromptTokens = Constants.maxTokenContext / 2 - 1
+    public static let maxPromptTokens = Constants.maxTokenContext / 2 - 1
 
     private let pipe: WhisperKit
     private var promptTokens: [Int]?
