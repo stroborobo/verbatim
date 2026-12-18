@@ -199,6 +199,7 @@ enum RangeEnd { at | file_end | at_most }
 enum Failure {
     model_missing              -- Load before Download
     load_failed                -- a present model fails to load
+    recognition_failed         -- the engine fails during a call
     words_unsupported          -- a word list for apple_speech
     language_unsupported
     unreadable_audio
@@ -276,7 +277,10 @@ rule Load {
         Loaded(r)
 
     -- Load reads the model from the shared cache, never from the
-    -- network, and warms it up by decoding config.warm_up of silence,
+    -- network, also not for a bundle the engine's own loader finds
+    -- incomplete although model_state counts it present (that is
+    -- load_failed, saying to delete the files and download again); it
+    -- warms the model up by decoding config.warm_up of silence,
     -- so the first real call doesn't pay for compiling. It never starts
     -- a download (Bo, ^b13: explicit, failing loudly).
     -- Word list per engine:
@@ -320,7 +324,9 @@ rule LoadRefused {
     -- with --language for the Apple engines). It means only that a
     -- model is absent: a model that is present but fails to load (a
     -- broken word list, a CoreML error) is load_failed, carrying
-    -- the engine's message and what to do next.
+    -- the engine's message and what to do next. An error the engine
+    -- throws during a transcription is recognition_failed, likewise
+    -- (exit 1 on the command line).
 }
 
 rule Unload {
