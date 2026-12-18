@@ -154,6 +154,31 @@ Growth from 5 to 10 min: +45 MB before, +9 MB after.
 Whisper with `chunkingStrategy: .vad` (not adopted; `probe/vad`), 10 min: 31.8 s against 36.8 s (14 % faster), 26 of
 1650 words differ, equal words start up to 0.26 s apart (median 0, 95th percentile 0.1 s).
 
+## License
+
+The code in this repository is under the [ISC License](LICENSE).
+
+Dependencies (all in `Package.resolved`; the package builds against them, it contains none of their code):
+
+| package | license |
+|---|---|
+| [FluidAudio](https://github.com/FluidInference/FluidAudio) | Apache-2.0 |
+| [WhisperKit](https://github.com/argmaxinc/WhisperKit) | MIT |
+| [swift-argument-parser](https://github.com/apple/swift-argument-parser) | Apache-2.0 (a dependency of FluidAudio's own tools) |
+
+Models: none is part of this repository. `verbatim download` fetches them at runtime into the tools' own
+caches; each keeps its own license, so check it before you redistribute a model or build a product on one:
+
+| model | used by | license (from its model card) |
+|---|---|---|
+| [FluidInference/parakeet-tdt-0.6b-v3-coreml](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) (a Core ML conversion of [NVIDIA's Parakeet TDT 0.6b v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)) | `parakeet` | CC-BY-4.0 |
+| [FluidInference/parakeet-ctc-110m-coreml](https://huggingface.co/FluidInference/parakeet-ctc-110m-coreml) | `parakeet` with `--words` | CC-BY-4.0 |
+| [argmaxinc/whisperkit-coreml](https://huggingface.co/argmaxinc/whisperkit-coreml), folder `openai_whisper-large-v3-v20240930_turbo_632MB` (a Core ML conversion of OpenAI's Whisper large-v3-turbo) | `whisper` | MIT |
+| [openai/whisper-large-v3](https://huggingface.co/openai/whisper-large-v3) (tokenizer files only) | `whisper` | Apache-2.0 |
+| Apple's speech assets (SpeechTranscriber, DictationTranscriber), installed through the system | `apple-speech`, `apple-dictation` | no separate license found: they come with macOS and fall under Apple's software license for it |
+
+The Parakeet models need an attribution to NVIDIA and FluidInference where you redistribute them (CC-BY-4.0).
+
 ## Probes
 
 `probe/README.md`.
