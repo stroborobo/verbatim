@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "stroborobo": {
+      "source": {
+        "source": "directory",
+        "path": "/Users/bo/src/stroborobo/agent-skills"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "build@stroborobo": true
+  }
+}

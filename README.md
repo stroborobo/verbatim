@@ -1,0 +1,3 @@
+# verbatim
+
+Goal, status, findings.
