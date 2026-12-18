@@ -1,0 +1,52 @@
+import Foundation
+import Testing
+@testable import Verbatim
+@testable import VerbatimApple
+
+@Suite(.serialized) struct AppleTests {
+    @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
+    func assetsArePresent(engine: Engine) async throws {
+        requireModel(engine, try await AppleModels.check(engine, language: "de-DE"))
+    }
+
+    @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
+    func fileRangeAndBuffers(engine: Engine) async throws {
+        let url = try TestAudio.speech(sentence, name: "sentence")
+        let r = try AppleRecognizer.load(engine)
+        let whole = try await r.transcribe(file: url, language: "de-DE")
+        let text = whole[0].words.map(\.text).joined(separator: " ").lowercased()
+        #expect(text.contains("spracherkennung") && text.contains("hamburg"), "\(text)")
+        #expect(whole[0].words.allSatisfy { $0.start <= $0.end && $0.confidence == nil })
+
+        let part = try await r.transcribe(file: url, ranges: [AskedRange(from: 2.0, end: .at(4.5))], language: "de-DE")
+        #expect(!part[0].words.isEmpty && part[0].words.allSatisfy { $0.start >= 2.0 && $0.end <= 4.5 + 0.001 })
+
+        for n in [0, 1600] {
+            let t = try await r.transcribe(samples: [Float](repeating: 0, count: n), language: "de-DE")
+            #expect(t.words.isEmpty)
+        }
+        let silent = try await r.transcribe(samples: TestAudio.silence(seconds: 2), language: "de-DE")
+        #expect(silent.words.isEmpty)
+        let again = try await r.transcribe(samples: TestAudio.samples(sentence, name: "sentence"), language: "de-DE")
+        #expect(again.origin == .bufferStart && !again.words.isEmpty)
+    }
+
+    @Test func speechTranscriberRefusesWordLists() {
+        do {
+            _ = try AppleRecognizer.load(.appleSpeech, words: ["x"])
+            Issue.record("expected words_unsupported")
+        } catch let error as VerbatimError {
+            guard case .wordsUnsupported = error else { Issue.record("wrong failure \(error)"); return }
+        } catch { Issue.record("\(error)") }
+    }
+
+    @Test func unsupportedLanguageIsLanguageUnsupported() async throws {
+        let r = try AppleRecognizer.load(.appleSpeech)
+        do {
+            _ = try await r.transcribe(samples: TestAudio.silence(seconds: 1), language: "xx-XX")
+            Issue.record("expected language_unsupported")
+        } catch let error as VerbatimError {
+            guard case .languageUnsupported = error else { Issue.record("wrong failure \(error)"); return }
+        }
+    }
+}
