@@ -1,3 +1,105 @@
 # verbatim
 
-Goal, status, findings.
+Turns finished audio into words with start and end times, offline on the Mac, with a recognizer
+you choose: Parakeet TDT v3 (FluidAudio 0.18.3), Whisper large-v3-turbo (WhisperKit 1.1.1),
+Apple SpeechTranscriber, Apple DictationTranscriber. A Swift package (macOS 26, Apple silicon)
+with four library products and the command line tool `verbatim`.
+
+Built from spec snapshot `spec/`, source commit `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`.
+
+## Status
+
+All rules of the spec are implemented and tested (`make test`, 45+ tests). Not done by hand: the
+Yardstick's check on a real two-hour recording (stays manual, per the spec).
+
+## Use
+
+```
+make install                      # builds and puts `verbatim` into ~/.local/bin (PREFIX=...)
+verbatim models                   # which models are present (never downloads)
+verbatim download --engine whisper
+verbatim talk.m4a --engine parakeet --range 60:90 --range 120:end --words terms.txt
+```
+
+Library: add the package by path or git URL and link only the products you need.
+
+| product | holds |
+|---|---|
+| `Verbatim` | types, `VerbatimError`, `AudioReader`, the `Recognizer` protocol; no engine |
+| `VerbatimParakeet` | `ParakeetRecognizer`, `ParakeetModels` |
+| `VerbatimWhisper` | `WhisperRecognizer`, `WhisperModels` |
+| `VerbatimApple` | `AppleRecognizer` (both Apple engines), `AppleModels` |
+
+```swift
+let r = try await ParakeetRecognizer.load(words: ["Stroborobo"])      // loads once, warms up
+let t = try await r.transcribe(file: url, ranges: [AskedRange(from: 60, end: .atMost(90))], language: "de")
+let b = try await r.transcribe(samples: samples16kMonoFloat, language: "de")   // times from the buffer's first sample
+```
+
+Times of a file always count from the file's start, also for a range; a buffer's from its first
+sample (`Transcript.origin` says which). Cancelling the task cancels the call
+(`VerbatimError.cancelled`) and leaves the recognizer loaded.
+
+The command line tool's product is named `VerbatimCLI` in the package (a product `verbatim` collides
+with the library product `Verbatim` on a case-insensitive file system); `make install` installs it
+as `verbatim`.
+
+## Tests
+
+`make test` runs everything on this Mac. Tests that need a model fail when it is missing (the
+message names the `verbatim download` command); tests never download. The parity test needs
+`build/fluidaudiocli`, which `make test` builds from the pinned FluidAudio checkout.
+
+## Measurements (2026-12-18, M-series Mac, release build, generated German speech of 33 min 54 s)
+
+| engine | time | words | note |
+|---|---|---|---|
+| Parakeet (whole file, FluidAudio's disk-backed path) | 4.9 s | 5628 | about 2 h in 18 s (extrapolated); Yardstick asks for at most a minute |
+| SpeechTranscriber | 23.6 s | 5629 | finishes |
+| DictationTranscriber | 27.8 s | 6162 | finishes; more words than the others (it splits numbers and compounds differently) |
+
+Tool: `probe/measure`. Parity with FluidAudio's CLI on a generated 3.7 min file: same word
+sequence, largest time difference within 10 ms (test `ParityTests`).
+Whisper's first load compiles its CoreML models once (154 s in a debug build); later loads take a few seconds.
+
+## Findings
+
+- FluidAudio's CLI builds words with its own internal merger, not the public `buildWordTimings`;
+  `Sources/VerbatimParakeet/Words.swift` copies it, which makes the parity hold.
+- Parakeet throws below 0.5 s of audio; Verbatim pads with silence and drops words after the real end.
+- Parakeet's vocabulary boosting with FluidAudio's default weights replaced a said phrase by a listed,
+  unsaid term in the test ("sehr schön" became "Zorblaxon"); `cbw: -2` fixes that and still boosts a said term.
+- WhisperKit 1.1.1 gives wrong word times when a prompt is set (every word at the window's end). With a
+  word list Verbatim decodes twice: with the prompt for the text, without for the times, and aligns them.
+- Whisper takes at most 111 prompt tokens in WhisperKit 1.1.1; a longer word list is refused at load.
+- The Apple analyzer returns only about a tenth of the words when given half an hour as one buffer;
+  Verbatim feeds it in pieces of 30 s.
+- `AssetInventory.status` says `supported` for installed assets outside the process that installed them;
+  `installedLocales` is system-wide, so the check uses that.
+- FluidAudio mirrors its log to stderr; the command line tool switches that off so an error stays one line.
+
+## Entscheidungen
+
+Decisions on points the spec leaves open (Decision rules); "could adopt" = the spec may take it over.
+
+- Package layout: a `Recognizer` protocol (an actor) in `Verbatim`; engine modules expose
+  `…Recognizer.load` and `…Models.check/download`; the command line maps engine names to modules. Could adopt.
+- The command line product is `VerbatimCLI`, installed as `verbatim` (case-insensitive file system).
+- A language tag without a region for an Apple engine ("de", the command line's default) takes the
+  engine's locale for that language: the system's region, then the language's own country (de-DE), then the first by name.
+- An Apple language the engine doesn't list is `language_unsupported`, also in `check` and `download`
+  (the spec's order would give `model_missing`, which a download cannot fix).
+- Whisper's model counts as present with its tokenizer files (`models/openai/whisper-large-v3`); WhisperKit
+  fetches them while loading, so a load would otherwise use the network.
+- Parakeet word-list thresholds: `cbw: -2`, other values FluidAudio's defaults (see Findings). Required spec update:
+  "default weights" in rule Load.
+- Buffers below an engine's minimum are padded with silence (the spec leaves how to the builder).
+- A word list for Parakeet needs the audio, so a whole file with a word list is read as samples
+  instead of FluidAudio's disk-backed path (memory use grows with the file).
+- JSON numbers are written as the engines give them, without rounding.
+- Real downloads are not tested (they would fetch models that are already there); tests check that
+  `check` reads only and `download` of present models changes nothing.
+
+## Probes
+
+`probe/README.md`.

@@ -39,3 +39,4 @@ clean:
 	rm -rf .build/debug .build/release .build/arm64-apple-macosx .build/x86_64-apple-macosx build probe/out
 	rm -rf probe/engines/.build/debug probe/engines/.build/release probe/engines/.build/arm64-apple-macosx
 	rm -rf probe/assets/.build/debug probe/assets/.build/release probe/assets/.build/arm64-apple-macosx
+	rm -rf probe/measure/.build/debug probe/measure/.build/release probe/measure/.build/arm64-apple-macosx

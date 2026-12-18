@@ -114,7 +114,12 @@ public actor AppleRecognizer: Recognizer {
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
             throw VerbatimError.modelMissing(engine: engine, detail: "no audio format for \(locale.identifier(.bcp47))")
         }
-        let buffer = try Self.buffer(samples, as: format)
+        // Fed in pieces of 30 s, as a stream would be: one buffer of half an hour makes the analyzer
+        // return only a fraction of the words.
+        let piece = 30 * Defaults.sampleRate
+        let buffers = try stride(from: 0, to: samples.count, by: piece).map {
+            try Self.buffer(Array(samples[$0..<min($0 + piece, samples.count)]), as: format)
+        }
 
         let collector: Task<[Word], Error>
         if let module = module as? SpeechTranscriber {
@@ -127,7 +132,7 @@ public actor AppleRecognizer: Recognizer {
         do {
             let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
             try await analyzer.start(inputSequence: stream)
-            continuation.yield(AnalyzerInput(buffer: buffer))
+            for buffer in buffers { continuation.yield(AnalyzerInput(buffer: buffer)) }
             continuation.finish()
             try await analyzer.finalizeAndFinishThroughEndOfInput()
             return try await collector.value

@@ -26,23 +26,23 @@ DictationTranscriber. Spec snapshot: source commit 71db0241 (`spec/`).
 
 ## Task List
 ### Phase 1: Foundation
-- [ ] T1 Package skeleton, core types, errors, range validation/resolve (pure, unit tests)
-- [ ] T2 AudioReader: file → 16 kHz mono floats, whole/range, duration as decoded; unreadable_audio
+- [x] T1 Package skeleton, core types, errors, range validation/resolve (pure, unit tests)
+- [x] T2 AudioReader: file → 16 kHz mono floats, whole/range, duration as decoded; unreadable_audio
 ### Checkpoint A: `swift build` + core tests green
 ### Phase 2: Engines (one vertical slice each: check, load, buffer, file/range)
-- [ ] T3 Parakeet (merger, short-buffer padding, language, check)
-- [ ] T4 Whisper
-- [ ] T5 Apple SpeechTranscriber + DictationTranscriber (assets, per-language warm-up)
+- [x] T3 Parakeet (merger, short-buffer padding, language, check)
+- [x] T4 Whisper
+- [x] T5 Apple SpeechTranscriber + DictationTranscriber (assets, per-language warm-up)
 ### Checkpoint B: all four engines transcribe a `say` sentence and a range; many short buffers don't reload
 ### Phase 3: Features
-- [ ] T6 Word lists (parakeet boosting, whisper prompt + limit, dictation contextual strings, speech refused) + no-invented-terms test
-- [ ] T7 Download (all engines, progress, no partial) and check
-- [ ] T8 Cancellation
+- [x] T6 Word lists (parakeet boosting, whisper prompt + limit, dictation contextual strings, speech refused) + no-invented-terms test
+- [x] T7 Download (all engines, progress, no partial) and check
+- [x] T8 Cancellation
 ### Phase 4: CLI
-- [ ] T9 CLI: arguments (strict), transcribe JSON, models, download, exit codes, Info.plist, schema test, `make install`
+- [x] T9 CLI: arguments (strict), transcribe JSON, models, download, exit codes, Info.plist, schema test, `make install`
 ### Phase 5: Yardstick
-- [ ] T10 Parity test vs fluidaudiocli built from pinned checkout; long-file measurements (30 min) into README
-- [ ] T11 README, `make test`/`clean`, report
+- [x] T10 Parity test vs fluidaudiocli built from pinned checkout; long-file measurements (30 min) into README
+- [x] T11 README, `make test`/`clean`, report
 
 ## Risks
 | Risk | Impact | Mitigation |

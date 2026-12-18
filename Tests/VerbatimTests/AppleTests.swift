@@ -31,6 +31,16 @@ import Testing
         #expect(again.origin == .bufferStart && !again.words.isEmpty)
     }
 
+    @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
+    func aLongBufferLosesNoWords(engine: Engine) async throws {
+        // 8 x 16 words, longer than the 30 s pieces the analyzer is fed in: a single huge buffer gave about a tenth
+        let one = try TestAudio.samples(sentence, name: "sentence")
+        let long = Array([[Float]](repeating: one + TestAudio.silence(seconds: 1), count: 14).joined())
+        #expect(Double(long.count) / 16000 > 60)
+        let t = try await AppleRecognizer.load(engine).transcribe(samples: long, language: "de-DE")
+        #expect(t.words.count >= 14 * 16 * 9 / 10, "\(t.words.count) words")
+    }
+
     @Test func speechTranscriberRefusesWordLists() {
         do {
             _ = try AppleRecognizer.load(.appleSpeech, words: ["x"])
