@@ -50,10 +50,19 @@ import Testing
         } catch { Issue.record("\(error)") }
     }
 
-    @Test func unsupportedLanguageIsLanguageUnsupported() async throws {
-        let r = try AppleRecognizer.load(.appleSpeech)
+    /// language_unsupported comes before model_missing: the assets of a locale the engine doesn't list can't be downloaded.
+    @Test(arguments: [Engine.appleSpeech, Engine.appleDictation])
+    func unsupportedLanguageIsLanguageUnsupported(engine: Engine) async throws {
+        let r = try AppleRecognizer.load(engine)
         do {
             _ = try await r.transcribe(samples: TestAudio.silence(seconds: 1), language: "xx-XX")
+            Issue.record("expected language_unsupported")
+        } catch let error as VerbatimError {
+            guard case .languageUnsupported = error else { Issue.record("wrong failure \(error)"); return }
+        }
+        let url = try TestAudio.write(TestAudio.silence(seconds: 1), name: "silence-xx.wav")
+        do {
+            _ = try await r.transcribe(file: url, language: "xx-XX")
             Issue.record("expected language_unsupported")
         } catch let error as VerbatimError {
             guard case .languageUnsupported = error else { Issue.record("wrong failure \(error)"); return }
