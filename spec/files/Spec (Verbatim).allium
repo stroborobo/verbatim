@@ -1,5 +1,5 @@
 -- allium: 3
--- version: 0.1.1
+-- version: 0.1.2
 -- Spec (Verbatim).allium
 
 -- Scope: Verbatim, a Swift package (library and command line tool)
