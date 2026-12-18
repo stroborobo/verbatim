@@ -11,6 +11,29 @@ public enum ParakeetModels {
         return tdt && ctc ? .present : .missing
     }
 
+    /// Fetches only what `check` would report missing, into FluidAudio's shared cache; what is there stays
+    /// untouched. FluidAudio only counts complete model bundles as present, so a failed or cancelled
+    /// download leaves nothing `check` would accept.
+    public static func download(progress: DownloadProgressHandler? = nil) async throws {
+        let handler: ProgressHandler? = progress.map { report in
+            { @Sendable p in report(DownloadProgress(fraction: p.fractionCompleted, message: "parakeet models")) }
+        }
+        do {
+            if !AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3) {
+                _ = try await AsrModels.download(version: .v3, progressHandler: handler)
+            }
+            if !CtcModels.modelsExist(at: CtcModels.defaultCacheDirectory()) {
+                _ = try await CtcModels.download(progressHandler: handler)
+            }
+        } catch is CancellationError {
+            throw VerbatimError.cancelled
+        } catch {
+            if Task.isCancelled { throw VerbatimError.cancelled }
+            throw VerbatimError.downloadFailed("parakeet: \(error.localizedDescription)")
+        }
+        guard check() == .present else { throw VerbatimError.downloadFailed("parakeet: models are still incomplete after the download: \(missingDetail())") }
+    }
+
     static func missingDetail() -> String {
         var parts: [String] = []
         if !AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3) { parts.append("parakeet-tdt-0.6b-v3") }

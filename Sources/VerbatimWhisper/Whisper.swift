@@ -21,8 +21,13 @@ public enum WhisperModels {
     static func missing() -> [String] {
         let fm = FileManager.default
         var missing: [String] = []
-        for name in ["AudioEncoder.mlmodelc", "MelSpectrogram.mlmodelc", "TextDecoder.mlmodelc", "config.json", "generation_config.json"]
-        where !fm.fileExists(atPath: modelFolder.appendingPathComponent(name).path) {
+        // a bundle counts only with its weights: an interrupted download leaves bundles without them
+        for name in ["AudioEncoder.mlmodelc", "MelSpectrogram.mlmodelc", "TextDecoder.mlmodelc"]
+        where !fm.fileExists(atPath: modelFolder.appendingPathComponent(name).appendingPathComponent("coremldata.bin").path)
+            || !fm.fileExists(atPath: modelFolder.appendingPathComponent(name).appendingPathComponent("weights").path) {
+            missing.append(name)
+        }
+        for name in ["config.json", "generation_config.json"] where !fm.fileExists(atPath: modelFolder.appendingPathComponent(name).path) {
             missing.append(name)
         }
         for name in ["tokenizer.json", "config.json"] where !fm.fileExists(atPath: tokenizerFolder.appendingPathComponent(name).path) {
@@ -33,6 +38,30 @@ public enum WhisperModels {
 
     /// present when the large-v3-turbo model and its tokenizer are on disk. Reads only.
     public static func check() -> Verbatim.ModelState { missing().isEmpty ? .present : .missing }
+}
+
+extension WhisperModels {
+    /// Fetches only what `check` reports missing into WhisperKit's shared cache; what is there stays untouched.
+    public static func download(progress: DownloadProgressHandler? = nil) async throws {
+        guard check() == .missing else { return }
+        do {
+            if !missing().allSatisfy({ $0.hasPrefix("tokenizer/") }) {
+                _ = try await WhisperKit.download(variant: variant, downloadBase: base) { p in
+                    progress?(DownloadProgress(fraction: p.fractionCompleted, message: "whisper model"))
+                }
+            }
+            if !missing().isEmpty {
+                // WhisperKit fetches the tokenizer while loading a model that lies on disk
+                _ = try await WhisperKit(WhisperKitConfig(downloadBase: base, modelFolder: modelFolder.path, tokenizerFolder: base, verbose: false, download: false))
+            }
+        } catch is CancellationError {
+            throw VerbatimError.cancelled
+        } catch {
+            if Task.isCancelled { throw VerbatimError.cancelled }
+            throw VerbatimError.downloadFailed("whisper: \(error.localizedDescription)")
+        }
+        guard check() == .present else { throw VerbatimError.downloadFailed("whisper: still incomplete after the download: \(missing().joined(separator: ", "))") }
+    }
 }
 
 /// Whisper large-v3-turbo through WhisperKit, loaded once.
