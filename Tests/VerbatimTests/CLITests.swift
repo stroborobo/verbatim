@@ -3,7 +3,7 @@ import Testing
 @testable import Verbatim
 
 /// Runs the built `verbatim` tool as a person would.
-struct Run { var status: Int32; var out: String; var err: String }
+struct Run { var status: Int32; var out: String; var err: String; var signalled = false }
 
 /// `environment` is added to the tool's; `sandbox` is a sandbox-exec profile the tool runs under.
 func verbatim(_ arguments: [String], environment: [String: String] = [:], sandbox: String? = nil) throws -> Run {
@@ -25,7 +25,8 @@ func verbatim(_ arguments: [String], environment: [String: String] = [:], sandbo
     let o = out.fileHandleForReading.readDataToEndOfFile()
     let e = err.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
-    return Run(status: p.terminationStatus, out: String(decoding: o, as: UTF8.self), err: String(decoding: e, as: UTF8.self))
+    return Run(status: p.terminationStatus, out: String(decoding: o, as: UTF8.self), err: String(decoding: e, as: UTF8.self),
+               signalled: p.terminationReason == .uncaughtSignal)
 }
 
 let schema: [String: Any] = {
