@@ -1,5 +1,5 @@
 -- allium: 3
--- version: 0.1.4
+-- version: 0.1.5
 -- Spec (Verbatim).allium
 
 -- Scope: Verbatim, a Swift package (library and command line tool)
@@ -52,11 +52,11 @@
 --   ambiguous about what it counts from.
 -- Delivery: built with the system's Swift from Xcode; the repo's flake
 --   provides the dev shell only (no Nix build of the package), the
---   default for a build that needs Apple's SDK. `make install` puts the
---   command line tool into `$(PREFIX)/bin` as `verbatim` (the package's
+--   default for a build that needs Apple's SDK. The build puts the
+--   command line tool at `build/verbatim` in the repo (the package's
 --   executable product is `VerbatimCLI`: `verbatim` and `Verbatim`
---   collide on a case-insensitive file system), PREFIX defaulting to
---   `~/.local`. The library is consumed as a Swift package (by path or
+--   collide on a case-insensitive file system); nothing installs it
+--   anywhere else (Bo, 2026-12-18 in chat: no install target). The library is consumed as a Swift package (by path or
 --   git URL), in four products, so a caller builds only the engines it
 --   links (Bo after Diva's read, ^b23):
 --   - `Verbatim`: the shared part (types, audio reading and conversion,
