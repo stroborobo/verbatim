@@ -17,8 +17,10 @@ import Testing
     @Test func sameWordsAndTimesAsFluidAudiosCLI() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let cli = root.appendingPathComponent("build/fluidaudiocli")
-        #expect(FileManager.default.isExecutableFile(atPath: cli.path), "build/fluidaudiocli is missing; run `make build/fluidaudiocli` (it builds FluidAudio's CLI from the pinned checkout)")
-        guard FileManager.default.isExecutableFile(atPath: cli.path) else { return }
+        guard FileManager.default.isExecutableFile(atPath: cli.path) else {
+            Issue.record("build/fluidaudiocli is missing; run `make build/fluidaudiocli` (it builds FluidAudio's CLI from the pinned checkout)")
+            return
+        }
 
         let wav = try TestAudio.speech(Array(repeating: Self.paragraph, count: 8).joined(separator: " "), name: "parity")
         let duration = try AudioReader.duration(of: wav)
