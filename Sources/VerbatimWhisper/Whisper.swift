@@ -1,1 +1,105 @@
+import Foundation
 import Verbatim
+import WhisperKit
+
+/// Where Whisper's models lie and whether they are all there.
+public enum WhisperModels {
+    static let variant = "openai_whisper-large-v3-v20240930_turbo_632MB"
+
+    /// WhisperKit's default download base is `~/Documents/huggingface`.
+    static var base: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("huggingface", isDirectory: true)
+    }
+
+    static var modelFolder: URL {
+        base.appendingPathComponent("models/argmaxinc/whisperkit-coreml").appendingPathComponent(variant)
+    }
+
+    /// The tokenizer WhisperKit loads for this model (the openai/whisper-large-v3 files), so a load never needs the network.
+    static var tokenizerFolder: URL { base.appendingPathComponent("models/openai/whisper-large-v3") }
+
+    static func missing() -> [String] {
+        let fm = FileManager.default
+        var missing: [String] = []
+        for name in ["AudioEncoder.mlmodelc", "MelSpectrogram.mlmodelc", "TextDecoder.mlmodelc", "config.json", "generation_config.json"]
+        where !fm.fileExists(atPath: modelFolder.appendingPathComponent(name).path) {
+            missing.append(name)
+        }
+        for name in ["tokenizer.json", "config.json"] where !fm.fileExists(atPath: tokenizerFolder.appendingPathComponent(name).path) {
+            missing.append("tokenizer/\(name)")
+        }
+        return missing
+    }
+
+    /// present when the large-v3-turbo model and its tokenizer are on disk. Reads only.
+    public static func check() -> Verbatim.ModelState { missing().isEmpty ? .present : .missing }
+}
+
+/// Whisper large-v3-turbo through WhisperKit, loaded once.
+public actor WhisperRecognizer: Recognizer {
+    public nonisolated let engine = Engine.whisper
+
+    /// WhisperKit keeps at most this many prompt tokens (half the context, minus one).
+    static let maxPromptTokens = Constants.maxTokenContext / 2 - 1
+
+    private let pipe: WhisperKit
+    private var promptTokens: [Int]?
+
+    private init(pipe: WhisperKit) { self.pipe = pipe }
+
+    /// Loads from the shared cache, never from the network, and warms up on silence.
+    /// `words` become the prompt (text that came before), joined by ", "; a list that doesn't fit is refused.
+    public static func load(words: [String] = []) async throws -> WhisperRecognizer {
+        guard WhisperModels.check() == .present else {
+            throw VerbatimError.modelMissing(engine: .whisper, detail: WhisperModels.missing().joined(separator: ", "))
+        }
+        do {
+            let pipe = try await WhisperKit(WhisperKitConfig(
+                downloadBase: WhisperModels.base, modelFolder: WhisperModels.modelFolder.path,
+                tokenizerFolder: WhisperModels.base, verbose: false, download: false))
+            let recognizer = WhisperRecognizer(pipe: pipe)
+            // The tokenizer exists only after a first decode, so the warm-up decodes before the prompt is built.
+            _ = try await recognizer.decode(samples: [Float](repeating: 0, count: Int(Defaults.warmUpSeconds * Double(Defaults.sampleRate))), language: "de")
+            if !words.isEmpty { try await recognizer.setPrompt(words) }
+            return recognizer
+        } catch let error as VerbatimError {
+            throw error
+        } catch is CancellationError {
+            throw VerbatimError.cancelled
+        } catch {
+            throw VerbatimError.modelMissing(engine: .whisper, detail: "could not load: \(error.localizedDescription)")
+        }
+    }
+
+    private func setPrompt(_ words: [String]) throws {
+        guard let tokenizer = pipe.tokenizer else {
+            throw VerbatimError.wordsUnsupported("Whisper's tokenizer is not available, so the word list can't be encoded")
+        }
+        let begin = tokenizer.specialTokens.specialTokenBegin
+        let tokens = tokenizer.encode(text: " " + words.joined(separator: ", ")).filter { $0 < begin }
+        guard tokens.count <= Self.maxPromptTokens else {
+            throw VerbatimError.wordsUnsupported("the word list needs \(tokens.count) prompt tokens, Whisper takes at most \(Self.maxPromptTokens); shorten the list")
+        }
+        promptTokens = tokens
+    }
+
+    private func decode(samples: [Float], language: String) async throws -> [Word] {
+        let primary = language.split(separator: "-").first.map { String($0).lowercased() } ?? language
+        guard Constants.languageCodes.contains(primary) else {
+            throw VerbatimError.languageUnsupported("Whisper has no language \"\(language)\" (it knows: \(Constants.languageCodes.sorted().joined(separator: ", ")))")
+        }
+        guard !samples.isEmpty else { return [] }
+        let options = DecodingOptions(
+            language: primary, detectLanguage: false, skipSpecialTokens: true, wordTimestamps: true,
+            promptTokens: promptTokens)
+        let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
+        return results.flatMap(\.allWords).compactMap { w in
+            let text = w.word.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : Word(text: text, start: Double(w.start), end: Double(w.end), confidence: Double(w.probability))
+        }
+    }
+
+    public func recognize(samples: [Float], language: String) async throws -> [Word] {
+        try await decode(samples: samples, language: language)
+    }
+}
