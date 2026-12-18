@@ -579,7 +579,8 @@ surface CommandLine {
         -- start and end times, offline, with a chosen recognizer); which
         -- files it reads, as a concrete list of the formats a test reads
         -- (generated with `say` and `afconvert`: wav, aiff, caf, m4a with
-        -- AAC, mp3, flac, as far as the system's AVAudioFile opens them),
+        -- AAC, flac, as far as the system's AVAudioFile opens them; not
+        -- mp3, which macOS decodes but can't encode for a test file),
         -- any sample rate and channel count, and that other files are
         -- refused as unreadable_audio (Bo, 2026-12-18 in chat: "anything
         -- macOS reads" says nothing); each option
