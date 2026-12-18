@@ -128,6 +128,24 @@ let schema: [String: Any] = {
         #expect(try verbatim(["download"]).status == 2)
     }
 
+    @Test func helpExplainsTheToolOnStdoutWithExit0() throws {
+        for arguments in [["--help"], ["-h"], ["models", "--help"], ["download", "--help"], ["download", "-h"]] {
+            let r = try verbatim(arguments)
+            #expect(r.status == 0 && r.err.isEmpty && !r.out.isEmpty, "\(arguments): \(r.err)")
+        }
+        let general = try verbatim(["--help"]).out
+        for needed in ["audio into words with start and end times", "offline", "wav, m4a, mp3, aiff, caf", "any sample rate",
+                       "--engine", "--language", "default de", "--range", "--words", "parakeet", "whisper", "apple-speech",
+                       "apple-dictation", "no word list", "FROM:TO-or-end", "60:90", "one term per line",
+                       "JSON document on stdout", "seconds from the start of the file", "one line on stderr",
+                       "exit codes", "never downloaded unasked", "verbatim models", "verbatim download", "examples"] {
+            #expect(general.contains(needed), "help lacks `\(needed)`")
+        }
+        #expect(try verbatim(["models", "--help"]).out.contains("never downloads"))
+        #expect(try verbatim(["download", "--help"]).out.contains("only command that uses the network"))
+        #expect(try verbatim(["--version"]).out == "0.1.0\n")
+    }
+
     @Test func infoPlistIsEmbedded() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let p = Process()

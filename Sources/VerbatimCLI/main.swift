@@ -22,8 +22,10 @@ final class Last: @unchecked Sendable {
 
 func run(_ command: Command) async throws {
     switch command {
-    case .help:
-        print(usage)
+    case let .help(topic):
+        print(helpText(topic))
+    case .version:
+        print(version)
     case let .models(engine, language):
         // Every check runs before anything is printed: a failing check leaves no partial output.
         var lines: [String] = []

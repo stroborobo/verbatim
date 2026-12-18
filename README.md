@@ -5,7 +5,7 @@ you choose: Parakeet TDT v3 (FluidAudio 0.18.3), Whisper large-v3-turbo (Whisper
 Apple SpeechTranscriber, Apple DictationTranscriber. A Swift package (macOS 26, Apple silicon)
 with four library products and the command line tool `verbatim`.
 
-Built from spec snapshot `spec/`, source commit `326d9d029c14b8b218926814ec78c227ee3d106d`
+Built from spec snapshot `spec/`, source commit `adc0b3f0faa8dc33266f6c77d3f50e4686bad603`
 (first built from `71db0241e6f51fb6ca7ecba2a1aee1b944c7806f`; the fix run after the review brought it to the new snapshot).
 
 ## Status
@@ -110,6 +110,7 @@ Decisions on points the spec leaves open (Decision rules); "could adopt" = the s
   FluidAudio finds incomplete) carries the engine's message and the next step (delete the model files and run
   `verbatim download` again). `recognition_failed`: any error FluidAudio, WhisperKit or CoreML throws during
   a transcription, with its message and what to do next. Both exit 1.
+- `verbatim --help`, `models --help`, `download --help` and `--version` (prints 0.1.0, the version of the spec snapshot; the spec names no number) are in `Sources/VerbatimCLI/Help.swift`.
 - `verbatim models` runs every check, then prints; an Apple engine that doesn't list the language prints
   `unsupported`; exit 0.
 - Options: a single dash, `--opt=value` and a repeated `--engine`/`--language`/`--words` are usage errors (exit 2).

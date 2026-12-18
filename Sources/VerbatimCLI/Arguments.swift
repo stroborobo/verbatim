@@ -8,17 +8,9 @@ enum Command: Equatable {
     case transcribe(file: String, engine: Engine, language: String, ranges: [AskedRange], wordsFile: String?)
     case models(engine: Engine?, language: String)
     case download(engine: Engine, language: String)
-    case help
+    case help(HelpTopic)
+    case version
 }
-
-let usage = """
-usage:
-  verbatim <file> --engine <engine> [--language <bcp47>] [--range <range>]... [--words <file>]
-  verbatim models [--engine <engine>] [--language <bcp47>]
-  verbatim download --engine <engine> [--language <bcp47>]
-engines: parakeet, whisper, apple-speech, apple-dictation
-ranges (seconds from the file's start): FROM:TO, FROM:end, FROM:TO-or-end
-"""
 
 /// Edit distance, for "did you mean".
 func distance(_ a: String, _ b: String) -> Int {
@@ -66,7 +58,10 @@ func parseRange(_ text: String) throws -> AskedRange {
 func parse(_ arguments: [String]) throws -> Command {
     var args = arguments
     if args.isEmpty { throw UsageError(message: "no arguments; see `verbatim --help`") }
-    if args == ["--help"] || args == ["-h"] { return .help }
+    if args == ["--help"] || args == ["-h"] { return .help(.general) }
+    if args == ["--version"] { return .version }
+    if args == ["models", "--help"] || args == ["models", "-h"] { return .help(.models) }
+    if args == ["download", "--help"] || args == ["download", "-h"] { return .help(.download) }
     var subcommand: String?
     if args[0] == "models" || args[0] == "download" { subcommand = args.removeFirst() }
 
